@@ -338,18 +338,20 @@ internal static class UIController_IsStopKneelPressed_Coop_Patch
 [HarmonyPatch(typeof(PrieDieu), "OnUse")]
 internal static class PrieDieu_OnUse_Patch
 {
-    private static void Prefix(PrieDieu __instance, Animator ___interactorAnimator)
+    private static void Prefix(PrieDieu __instance, Animator ___interactorAnimator, SpriteRenderer ___entityRenderer)
     {
         PrieDieuCoopSync.OnPrieDieuStart(__instance, ___interactorAnimator);
+        CoopHostPrieKneel.OnUse(__instance, ___interactorAnimator, ___entityRenderer);
     }
 }
 
 [HarmonyPatch(typeof(PrieDieu), "PlayerReposition")]
 internal static class PrieDieu_PlayerReposition_Patch
 {
-    private static void Postfix(PrieDieu __instance, Animator ___interactorAnimator)
+    private static void Postfix(PrieDieu __instance, Animator ___interactorAnimator, SpriteRenderer ___entityRenderer)
     {
         PrieDieuCoopSync.OnPlayerReposition(__instance, ___interactorAnimator);
+        CoopHostPrieKneel.Sample(__instance, ___interactorAnimator, ___entityRenderer);
     }
 }
 
@@ -359,6 +361,7 @@ internal static class PrieDieu_InteractionEnd_Patch
     private static void Postfix(PrieDieu __instance, Animator ___interactorAnimator)
     {
         PrieDieuCoopSync.OnPrieDieuEnd(__instance, ___interactorAnimator);
+        CoopHostPrieKneel.OnEnd(__instance);
     }
 }
 

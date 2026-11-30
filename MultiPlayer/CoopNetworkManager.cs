@@ -259,6 +259,10 @@ public class CoopNetworkManager : MonoBehaviour
                     if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopOnlineSync.ReceivePrieDieus(data); }
                     break;
 
+                case CoopPacketType.PrieDieuAnim:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopClientPrieKneel.Receive(data); }
+                    break;
+
                 case CoopPacketType.Ping:
                     // Responder Pong en canal confiable
                     SendPacket(sender, CoopNetworkProtocol.SerializeSimple(CoopPacketType.Pong), CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
@@ -520,6 +524,15 @@ public class CoopNetworkManager : MonoBehaviour
         if (Main.CoopLocal != null)
         {
             Blasphemous.ModdingAPI.ModLog.Info($"[CoopNetwork] ¡Handshake Aceptado! Puestos asignados: {LocalAssignedSlots.Length} de {requested} (primero: P{LocalAssignedSlot + 1}). Escena anfitrión: '{acc.CurrentScene}'", Main.CoopLocal);
+
+            // [HandshakeDiag] configuración local de co-op y dispositivos asignados a cada puesto (solo logs)
+            string localsDesc = "";
+            for (int i = 0; i < OnlineLocalPlayers.Count; i++)
+            {
+                OnlineLocalPlayer lp = OnlineLocalPlayers.All[i];
+                localsDesc += $" [{i}: slot=P{lp.Slot + 1} name='{lp.Name}' device={lp.Device}]";
+            }
+            Blasphemous.ModdingAPI.ModLog.Info($"[HandshakeDiag] PlayerCount={CoopGameConfig.PlayerCount} IsCoopEnabled={CoopGameConfig.IsCoopEnabled} locals:{localsDesc}", Main.CoopLocal);
         }
 
         // Cargar la escena del anfitrión si el cliente no está en ella
@@ -630,6 +643,8 @@ public class CoopNetworkManager : MonoBehaviour
         }
     }
 
+    private float nextDashDiagLog; // [DashDiag] throttle (solo logs)
+
     /// <summary>Lee el dispositivo de UN jugador local y envía su input al anfitrión para su puesto.</summary>
     private void SendLocalInput(int slot, OnlineLocalDevice device)
     {
@@ -688,6 +703,22 @@ public class CoopNetworkManager : MonoBehaviour
 
         // Con un menú propio abierto (el juego ya no se pausa en online) su personaje no debe moverse en el anfitrión
         if (Player2MenuView.IsShowingAnyMenu || CoopPlayerPauseMenu.IsOpen) { buttons = CoopButtonFlags.None; ax = 0f; ay = 0f; }
+
+        // [DashDiag] throttled 0.5s: input de dash/abajo que sale hacia el anfitrión (solo logs)
+        if ((buttons & (CoopButtonFlags.Dash | CoopButtonFlags.Down)) != 0 && Time.unscaledTime >= nextDashDiagLog)
+        {
+            nextDashDiagLog = Time.unscaledTime + 0.5f;
+            string padName = pad != null ? pad.name : "null";
+            var axes = new System.Text.StringBuilder();
+            if (pad != null)
+            {
+                for (int a = 0; a <= 5; a++) axes.Append(a > 0 ? " " : "").Append(a).Append('=').Append(pad.GetAxis(a).ToString("F3"));
+            }
+            DashParryDebugLog.LogVerbose(
+                $"[DashDiag] slot=P{slot + 1} device={device} pad={padName} axes[{axes}] " +
+                $"GetDashHeld={pad != null && Player2Pad.GetDashHeld(pad)} GetDown={pad != null && Player2Pad.GetDown(pad)} " +
+                $"buttons=0x{((int)buttons).ToString("X")}");
+        }
 
         // Empaquetar y enviar a 60Hz sin retraso (UnreliableNoDelay); un paquete por puesto
         PlayerInputData inputData = new PlayerInputData
@@ -830,6 +861,18 @@ public class CoopNetworkManager : MonoBehaviour
         }
     }
 
+    /// <summary>Host: send the scene-change notification to a single peer (same payload as BroadcastSceneChange).</summary>
+    internal void SendSceneChangeTo(CSteamID target, string sceneName)
+    {
+        if (!IsOnlineHost) return;
+        byte[] packet = CoopNetworkProtocol.SerializeSceneChange(sceneName);
+        SendPacket(target, packet, CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
+        if (Main.CoopLocal != null)
+        {
+            Blasphemous.ModdingAPI.ModLog.Info($"[CoopNetwork] Reenviado cambio de escena a {target}: '{sceneName}'", Main.CoopLocal);
+        }
+    }
+
     private void HandleSceneChange(CSteamID sender, byte[] data)
     {
         lastClientReceivedTime = Time.time;
@@ -845,6 +888,14 @@ public class CoopNetworkManager : MonoBehaviour
             CoopMainMenuCloser.CloseIfOpen();
             Core.SpawnManager?.PrepareForCommandSpawn(sceneName);
             Core.LevelManager?.ChangeLevel(sceneName, false, true, true);
+        }
+        else if (!string.IsNullOrEmpty(sceneName))
+        {
+            if (Main.CoopLocal != null)
+            {
+                Blasphemous.ModdingAPI.ModLog.Info($"[CoopNetwork] Ya en escena '{sceneName}', reenviando SceneReady", Main.CoopLocal);
+            }
+            EnemySyncClient.SendSceneReady();
         }
     }
 
@@ -864,7 +915,9 @@ public class CoopNetworkManager : MonoBehaviour
                 PosX = pen.transform.position.x,
                 PosY = pen.transform.position.y,
                 FacingRight = (pen.SpriteRenderer != null) ? !pen.SpriteRenderer.flipX : true,
-                AnimIndex = (pen.Animator != null) ? CoopAnimationStates.GetAnimationIndex(pen.Animator) : (byte)0,
+                AnimStateHash = CoopAnimationStates.GetStateHash(pen.Animator),
+                AnimNormTime = CoopAnimationStates.GetNormTime(pen.Animator),
+                AnimBools = CoopAnimationStates.ReadBools(pen.Animator),
                 CurrentHp = (pen.Stats?.Life != null) ? pen.Stats.Life.Current : 100f,
                 MaxHp = (pen.Stats?.Life != null) ? pen.Stats.Life.CurrentMax : 100f,
                 CurrentFervour = (pen.Stats?.Fervour != null) ? pen.Stats.Fervour.Current : 0f,

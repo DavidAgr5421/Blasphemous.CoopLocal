@@ -24,6 +24,7 @@ internal static class EnemySyncClient
     {
         if (!CoopNetworkManager.IsOnlineClient) return;
         SendSceneReadyInternal();
+        EnemySyncHost.TickUnregisteredDiag();
         var mgr = CoopNetworkManager.Instance;
         if (mgr != null) mgr.StartCoroutine(ResendIfChanged());
     }
@@ -44,8 +45,9 @@ internal static class EnemySyncClient
     private static IEnumerator ResendIfChanged()
     {
         ushort hashAtStart = EnemySyncRegistry.SceneHash16();
-        yield return new WaitForSecondsRealtime(1f);
+        yield return new WaitForSecondsRealtime(1.1f);
         if (!CoopNetworkManager.IsOnlineClient) yield break;
+        EnemySyncHost.TickUnregisteredDiag();
         if (EnemySyncRegistry.SceneHash16() != hashAtStart) yield break; // another load took over
         if (EnemySyncRegistry.Count != _sentCount || EnemySyncRegistry.SceneHash16() != _sentHash)
             SendSceneReadyInternal();
@@ -62,6 +64,13 @@ internal static class EnemySyncClient
             EnemyStateEntry e = d.Enemies[i];
             CoopEnemyPuppet puppet = FindPuppet(e.NetId);
             if (puppet == null) continue;
+            if (puppet.Alive && (e.Flags & EnemyStateFlags.Alive) != 0 && !puppet.gameObject.activeSelf)
+            {
+                // Arena-spawned enemies start inactive and the client-side arena trigger never fires.
+                puppet.gameObject.SetActive(true);
+                DashParryDebugLog.LogOnce("EnemySync.activated." + e.NetId,
+                    $"[EnemySync] puppet {e.NetId} '{puppet.name}' activado (host lo reporta vivo)");
+            }
             puppet.ApplyState(e);
         }
     }

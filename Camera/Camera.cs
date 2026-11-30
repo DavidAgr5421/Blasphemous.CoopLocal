@@ -1,3 +1,4 @@
+using Blasphemous.CoopLocal.MultiPlayer;
 using Com.LuisPedroFonseca.ProCamera2D;
 using CreativeSpore.SmartColliders;
 using Framework.FrameworkCore;
@@ -180,6 +181,12 @@ internal static class CameraTargetDebugToggle
 
     internal static void Apply()
     {
+        if (CoopNetworkManager.IsOnlineClient)
+        {
+            CoopClientWorldSync.Instance?.ApplyClientCameraTargets(Mode);
+            return;
+        }
+
         ProCamera2D proCamera2D = CameraManager.Instance != null ? CameraManager.Instance.ProCamera2D : null;
         Penitent p1 = Core.Logic != null ? Core.Logic.Penitent : null;
         if (proCamera2D == null || p1 == null)
@@ -281,7 +288,7 @@ internal class CameraTargetDebugToggleDriver : MonoBehaviour
 {
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.F10) && CoopSettings.Camera)
+        if (Input.GetKeyDown(KeyCode.F10))
         {
             CameraTargetDebugToggle.CycleMode();
         }
@@ -293,26 +300,24 @@ internal class CameraTargetDebugToggleDriver : MonoBehaviour
 internal static class CameraTargetModeIndicator
 {
     private const string GameFontName = "MajesticExtended_FullLatin";
+    private const float VisibleSeconds = 2f;
+    private const float FadeSeconds = 0.6f;
 
     private static TMPro.TextMeshProUGUI label;
+    private static float shownAt;
+    private static Color baseColor = Color.white;
 
     internal static void Show(CameraDebugTargetMode mode)
     {
-        if (!CoopSettings.Camera) { if (label != null) label.gameObject.SetActive(false); return; }
         EnsureCreated();
-        if (label != null)
-        {
-            label.text = "target: " + ModeLabel(mode);
-            int idx = (int)mode;
-            if (idx >= 0 && idx < CoopPlayerRegistry.MaxPlayers)
-            {
-                label.color = CoopPlayerRegistry.GetLabelColor(idx);
-            }
-            else
-            {
-                label.color = Color.white;
-            }
-        }
+        if (label == null) return;
+        int idx = (int)mode;
+        label.text = ModeLabel(mode);
+        baseColor = (idx >= 0 && idx < CoopPlayerRegistry.MaxPlayers) ? CoopPlayerRegistry.GetLabelColor(idx) : Color.white;
+        baseColor.a = 1f;
+        label.color = baseColor;
+        shownAt = Time.unscaledTime;
+        label.gameObject.SetActive(true);
     }
 
     private static string ModeLabel(CameraDebugTargetMode mode)
@@ -320,9 +325,26 @@ internal static class CameraTargetModeIndicator
         int idx = (int)mode;
         if (idx >= 0 && idx < CoopPlayerRegistry.MaxPlayers)
         {
-            return $"P{idx + 1} ({CoopPlayerRegistry.GetDisplayName(idx)})";
+            return $"Cámara: P{idx + 1} ({CoopPlayerRegistry.GetDisplayName(idx)})";
         }
-        return "coop";
+        return "Cámara: compartida";
+    }
+
+    private sealed class Fader : MonoBehaviour
+    {
+        private void Update()
+        {
+            if (label == null || !label.gameObject.activeSelf) return;
+            float t = Time.unscaledTime - shownAt;
+            if (t >= VisibleSeconds + FadeSeconds)
+            {
+                label.gameObject.SetActive(false);
+                return;
+            }
+            Color c = baseColor;
+            c.a = t <= VisibleSeconds ? 1f : 1f - (t - VisibleSeconds) / FadeSeconds;
+            label.color = c;
+        }
     }
 
     private static void EnsureCreated()
@@ -341,11 +363,11 @@ internal static class CameraTargetModeIndicator
         GameObject textObject = new GameObject("CameraModeText");
         textObject.transform.SetParent(canvasObject.transform, worldPositionStays: false);
         RectTransform rect = textObject.AddComponent<RectTransform>();
-        rect.anchorMin = new Vector2(1f, 1f);
-        rect.anchorMax = new Vector2(1f, 1f);
-        rect.pivot = new Vector2(1f, 1f);
-        rect.anchoredPosition = new Vector2(-16f, -60f);
-        rect.sizeDelta = new Vector2(320f, 40f);
+        rect.anchorMin = new Vector2(0.5f, 1f);
+        rect.anchorMax = new Vector2(0.5f, 1f);
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = new Vector2(0f, -24f);
+        rect.sizeDelta = new Vector2(640f, 40f);
 
         label = textObject.AddComponent<TMPro.TextMeshProUGUI>();
         TMPro.TMP_FontAsset gameFont = Array.Find(
@@ -356,9 +378,11 @@ internal static class CameraTargetModeIndicator
             label.font = gameFont;
         }
         label.fontSize = 22;
-        label.alignment = TMPro.TextAlignmentOptions.TopRight;
+        label.alignment = TMPro.TextAlignmentOptions.Top;
         label.color = Color.white;
         label.text = "";
+        canvasObject.AddComponent<Fader>();
+        textObject.SetActive(false);
     }
 }
 
@@ -458,6 +482,11 @@ internal static class CameraPlayerOffset_LateUpdate_Patch
         CameraDebugTargetMode mode = CameraTargetDebugToggle.Mode;
 
         int targetIdx = (int)mode;
+        if (CoopNetworkManager.IsOnlineClient)
+        {
+            // Online client: the local vanilla Penitent is hidden; its offset logic must not steer the shared camera.
+            return false;
+        }
         if (targetIdx >= 0)
         {
             Penitent targetPenitent = CoopLocal.GetPlayer(targetIdx);

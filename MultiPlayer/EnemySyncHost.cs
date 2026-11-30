@@ -29,6 +29,47 @@ internal static class EnemySyncHost
 
     private static bool _deathSubscribed;
 
+    private static readonly Dictionary<CSteamID, float> _lastSceneResend = new Dictionary<CSteamID, float>();
+    private const float SceneResendMinInterval = 2f;
+
+    private static string _diagScene = "";
+    private static float _diagDueTime = -1f;
+    private static string _diagLoggedScene = "";
+
+    /// <summary>Diagnostic (host + client): ~1s after a scene is first seen, log enemies present in the scene but not in the registry.</summary>
+    internal static void TickUnregisteredDiag()
+    {
+        string scene = EnemySyncRegistry.GetCurrentSceneName();
+        if (string.IsNullOrEmpty(scene)) return;
+        if (scene != _diagScene)
+        {
+            _diagScene = scene;
+            _diagDueTime = Time.unscaledTime + 1f;
+            return;
+        }
+        if (_diagDueTime < 0f || Time.unscaledTime < _diagDueTime) return;
+        _diagDueTime = -1f;
+        if (_diagLoggedScene == scene) return;
+        _diagLoggedScene = scene;
+        try
+        {
+            var registered = new HashSet<Enemy>();
+            foreach (var reg in EnemySyncRegistry.GetAll()) if (reg.Enemy != null) registered.Add(reg.Enemy);
+            int count = 0;
+            foreach (Enemy en in UnityEngine.Object.FindObjectsOfType<Enemy>())
+            {
+                if (en == null || registered.Contains(en)) continue;
+                count++;
+                Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync][Unregistered] scene='{scene}' '{en.name}' type={en.GetType().Name} active={en.gameObject.activeInHierarchy} pos={en.transform.position}", Main.CoopLocal);
+            }
+            Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync][Unregistered] scene='{scene}' total sin registrar={count} (registrados={EnemySyncRegistry.Count})", Main.CoopLocal);
+        }
+        catch (Exception ex)
+        {
+            Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync][Unregistered] diag failed: {ex.Message}", Main.CoopLocal);
+        }
+    }
+
     private static void EnsureDeathSubscribed()
     {
         if (_deathSubscribed) return;
@@ -88,6 +129,7 @@ internal static class EnemySyncHost
     internal static void Tick()
     {
         EnsureDeathSubscribed();
+        TickUnregisteredDiag();
         if (Time.time < _nextBroadcast) return;
         _nextBroadcast = Time.time + BroadcastInterval;
 
@@ -178,7 +220,7 @@ internal static class EnemySyncHost
 
     private static EnemyStateEntry BuildEntry(uint netId, Enemy enemy, Vector3 p)
     {
-        float life = 0f;
+        float life = 1f; // if Stats.Life can't be read, treat as alive (do not mark dead)
         try { life = enemy.Stats.Life.Current; } catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncHost.cs:182"); }
 
         bool dead = false;
@@ -227,6 +269,22 @@ internal static class EnemySyncHost
         if (d.SceneHash != hostHash)
         {
             Blasphemous.ModdingAPI.ModLog.Warn($"[EnemySync] SceneReady slot {slot}: scene hash mismatch host={hostHash} client={d.SceneHash} (host scene '{EnemySyncRegistry.GetCurrentSceneName()}'), ignorado", Main.CoopLocal);
+
+            bool changing = Core.LevelManager != null && Core.LevelManager.InsideChangeLevel;
+            if (!changing && CoopNetworkManager.Instance != null)
+            {
+                float now = Time.unscaledTime;
+                if (!_lastSceneResend.TryGetValue(sender, out float last) || now - last >= SceneResendMinInterval)
+                {
+                    _lastSceneResend[sender] = now;
+                    string hostScene = EnemySyncRegistry.GetCurrentSceneName();
+                    if (!string.IsNullOrEmpty(hostScene))
+                    {
+                        Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync] reenviando escena '{hostScene}' a slot {slot} tras mismatch", Main.CoopLocal);
+                        CoopNetworkManager.Instance.SendSceneChangeTo(sender, hostScene);
+                    }
+                }
+            }
             return;
         }
 
