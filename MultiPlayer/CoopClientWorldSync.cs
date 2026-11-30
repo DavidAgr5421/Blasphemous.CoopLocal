@@ -39,6 +39,7 @@ public class CoopClientWorldSync : MonoBehaviour
         public Vector2 TargetPosition;
         public byte LastAnimIndex = 255;
         public string AppliedSkin = "";
+        public float NextDiagStateLog; // [PuppetDiag-state] throttle (solo logs)
     }
 
     private readonly Dictionary<int, PlayerPuppet> puppets = new Dictionary<int, PlayerPuppet>();
@@ -105,36 +106,51 @@ public class CoopClientWorldSync : MonoBehaviour
 
         for (int i = 0; i < state.Players.Length; i++)
         {
-            var p = state.Players[i];
-            PlayerPuppet puppet = GetOrCreatePuppet(p.SlotIndex);
-            if (puppet == null || puppet.Root == null) continue;
-
-            // 1. Posición objetivo (interpolada en Update)
-            puppet.TargetPosition = new Vector2(p.PosX, p.PosY);
-
-            // Si está muy lejos (ej. teletransporte o cambio de zona), colocarlo directamente
-            if (Vector2.Distance(puppet.Root.transform.position, puppet.TargetPosition) > 5f)
+            try
             {
-                puppet.Root.transform.position = puppet.TargetPosition;
+                var p = state.Players[i];
+                PlayerPuppet puppet = GetOrCreatePuppet(p.SlotIndex);
+                if (puppet == null || puppet.Root == null) continue;
+
+                // 1. Posición objetivo (interpolada en Update)
+                puppet.TargetPosition = new Vector2(p.PosX, p.PosY);
+
+                // Si está muy lejos (ej. teletransporte o cambio de zona), colocarlo directamente
+                if (Vector2.Distance(puppet.Root.transform.position, puppet.TargetPosition) > 5f)
+                {
+                    puppet.Root.transform.position = puppet.TargetPosition;
+                }
+
+                // 2. Orientación (Facing direction)
+                if (puppet.Renderer != null)
+                {
+                    puppet.Renderer.flipX = !p.FacingRight;
+                }
+
+                // 3. Animación
+                if (puppet.Anim != null && p.AnimIndex != puppet.LastAnimIndex)
+                {
+                    puppet.LastAnimIndex = p.AnimIndex;
+                    CoopAnimationStates.ApplyAnimation(puppet.Anim, p.AnimIndex);
+                }
+
+                // 4. Si este slot corresponde al jugador local del cliente, actualizar HUD principal
+                if (p.SlotIndex == CoopNetworkManager.LocalAssignedSlot)
+                {
+                    UpdateClientLocalVitals(p);
+                }
+
+                // [PuppetDiag-state] cada 2s por títere: clip que su Animator reproduce realmente (solo logs)
+                if (puppet.Anim != null && Time.unscaledTime >= puppet.NextDiagStateLog)
+                {
+                    puppet.NextDiagStateLog = Time.unscaledTime + 2f;
+                    string stateName = p.AnimIndex < CoopAnimationStates.Animations.Length ? CoopAnimationStates.Animations[p.AnimIndex].Name : "?";
+                    DashParryDebugLog.LogVerbose($"[PuppetDiag-state] P{p.SlotIndex + 1} anim.shortNameHash={puppet.Anim.GetCurrentAnimatorStateInfo(0).shortNameHash} AnimIndex={p.AnimIndex} state={stateName}");
+                }
             }
-
-            // 2. Orientación (Facing direction)
-            if (puppet.Renderer != null)
+            catch (Exception e)
             {
-                puppet.Renderer.flipX = !p.FacingRight;
-            }
-
-            // 3. Animación
-            if (puppet.Anim != null && p.AnimIndex != puppet.LastAnimIndex)
-            {
-                puppet.LastAnimIndex = p.AnimIndex;
-                CoopAnimationStates.ApplyAnimation(puppet.Anim, p.AnimIndex);
-            }
-
-            // 4. Si este slot corresponde al jugador local del cliente, actualizar HUD principal
-            if (p.SlotIndex == CoopNetworkManager.LocalAssignedSlot)
-            {
-                UpdateClientLocalVitals(p);
+                SwallowedExceptions.Report(e, "puppet:apply");
             }
         }
     }
@@ -235,6 +251,20 @@ public class CoopClientWorldSync : MonoBehaviour
 
         puppetGo.transform.position = basePenitent.transform.position;
         puppets[slotIndex] = puppet;
+
+        // [PuppetDiag] una vez por títere creado: estado de render/animación/etiqueta (solo logs)
+        {
+            string ctrlName = anim.runtimeAnimatorController != null ? anim.runtimeAnimatorController.name : "null";
+            string meshState = mr != null ? mr.enabled.ToString() : "no MeshRenderer";
+            string fontName = tm.font != null ? tm.font.name : "null";
+            Blasphemous.ModdingAPI.ModLog.Info(
+                $"[PuppetDiag] P{slotIndex + 1}: root.activeInHierarchy={puppetGo.activeInHierarchy} root.position={puppetGo.transform.position} " +
+                $"sr.enabled={sr.enabled} sr.sprite==null={sr.sprite == null} sr.sortingLayer={sr.sortingLayerName} sr.sortingOrder={sr.sortingOrder} " +
+                $"anim.enabled={anim.enabled} anim.controller={ctrlName} " +
+                $"nameTag.goActive={tm.gameObject.activeInHierarchy} nameTag.meshEnabled={meshState} nameTag.font={fontName} nameTag.text='{tm.text}'",
+                Main.CoopLocal);
+        }
+
         ApplyPuppetCosmetics(puppet);
 
         // Ocultar el penitente local vanilla de fondo para evitar duplicados en el cliente
