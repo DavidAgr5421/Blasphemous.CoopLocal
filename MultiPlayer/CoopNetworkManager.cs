@@ -259,6 +259,10 @@ public class CoopNetworkManager : MonoBehaviour
                     if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopOnlineSync.ReceivePrieDieus(data); }
                     break;
 
+                case CoopPacketType.PrieDieuAnim:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopClientPrieKneel.Receive(data); }
+                    break;
+
                 case CoopPacketType.Ping:
                     // Responder Pong en canal confiable
                     SendPacket(sender, CoopNetworkProtocol.SerializeSimple(CoopPacketType.Pong), CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
@@ -857,6 +861,18 @@ public class CoopNetworkManager : MonoBehaviour
         }
     }
 
+    /// <summary>Host: send the scene-change notification to a single peer (same payload as BroadcastSceneChange).</summary>
+    internal void SendSceneChangeTo(CSteamID target, string sceneName)
+    {
+        if (!IsOnlineHost) return;
+        byte[] packet = CoopNetworkProtocol.SerializeSceneChange(sceneName);
+        SendPacket(target, packet, CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
+        if (Main.CoopLocal != null)
+        {
+            Blasphemous.ModdingAPI.ModLog.Info($"[CoopNetwork] Reenviado cambio de escena a {target}: '{sceneName}'", Main.CoopLocal);
+        }
+    }
+
     private void HandleSceneChange(CSteamID sender, byte[] data)
     {
         lastClientReceivedTime = Time.time;
@@ -872,6 +888,14 @@ public class CoopNetworkManager : MonoBehaviour
             CoopMainMenuCloser.CloseIfOpen();
             Core.SpawnManager?.PrepareForCommandSpawn(sceneName);
             Core.LevelManager?.ChangeLevel(sceneName, false, true, true);
+        }
+        else if (!string.IsNullOrEmpty(sceneName))
+        {
+            if (Main.CoopLocal != null)
+            {
+                Blasphemous.ModdingAPI.ModLog.Info($"[CoopNetwork] Ya en escena '{sceneName}', reenviando SceneReady", Main.CoopLocal);
+            }
+            EnemySyncClient.SendSceneReady();
         }
     }
 
@@ -891,7 +915,9 @@ public class CoopNetworkManager : MonoBehaviour
                 PosX = pen.transform.position.x,
                 PosY = pen.transform.position.y,
                 FacingRight = (pen.SpriteRenderer != null) ? !pen.SpriteRenderer.flipX : true,
-                AnimIndex = (pen.Animator != null) ? CoopAnimationStates.GetAnimationIndex(pen.Animator) : (byte)0,
+                AnimStateHash = CoopAnimationStates.GetStateHash(pen.Animator),
+                AnimNormTime = CoopAnimationStates.GetNormTime(pen.Animator),
+                AnimBools = CoopAnimationStates.ReadBools(pen.Animator),
                 CurrentHp = (pen.Stats?.Life != null) ? pen.Stats.Life.Current : 100f,
                 MaxHp = (pen.Stats?.Life != null) ? pen.Stats.Life.CurrentMax : 100f,
                 CurrentFervour = (pen.Stats?.Fervour != null) ? pen.Stats.Fervour.Current : 0f,

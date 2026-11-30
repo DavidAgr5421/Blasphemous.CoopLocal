@@ -2022,3 +2022,14 @@ Añade logs [PuppetDiag], [PuppetDiag-state] y de input del cliente para confirm
 ## Hardening Phase 4 (quality)
 - `Input/FrameEdge.cs`: pure once-per-frame rising-edge helper; `Player2Input.GetUpDown/GetJumpDown` now use it. 4 new unit tests (`Tests/FrameEdgeTests.cs`); suite is 24 passing (`cd Tests && dotnet test`).
 - Not done on purpose: migrating the ~27 `CoopLocal.GetAllExtraPlayers()` call sites (the iterator allocation is tiny; a cached list would risk "collection modified" in nested loops) and the big partial-class splits (pure moves with no behaviour gain; do them in a quiet moment, one file at a time).
+
+## Online playtest 2026-11-29 (online client bugs 1-9)
+- Full write-up: `Modding/dev-handoff/` (README status table, briefing, diagnoses). Nothing tested in game yet; builds clean.
+- Puppet animator: new anim sync (state hash + norm time + bool bitmask, `ProtocolVersion` 6) and `PuppetBehaviourGate` (vanilla Player StateMachineBehaviours skipped on client puppets). Fixes host crouch lock, invisible host attacks/heal anim, client stuck crouched, client NREs.
+- Prie-dieu on client: prompt by puppet distance (`CoopClientInteractPrompts`), remote slots interact-only (no Up), client never triggers interactables locally, host kneel replicated (`PrieDieuAnim = 42`).
+- Rooms: client doors blocked; host pulls mismatched clients back (`SendSceneChangeTo`); client resends SceneReady when already in the scene.
+- Enemies: arena puppets reactivated, anim drift corrected, WheelCarrier behaviour guard, `[EnemySync][Unregistered]` diagnostic.
+- Camera: client frames all live puppets; F10 toggle always available; fading top-center indicator.
+- Esc: client co-op menu no longer opens while a vanilla menu/popup/dialog is open or just closed.
+- Pending: remote HP/flasks display (bug 3), slash VFX, guest/Altar kneel, make client's hidden Penitent inert.
+- Recurring pattern: on the online client, anything vanilla that reads `Core.Logic.Penitent` or runs StateMachineBehaviours acts on the hidden mirror penitent; gate it by `IsOnlineClient` / `IsPuppetAnimator`.

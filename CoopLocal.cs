@@ -181,7 +181,6 @@ public class CoopLocal : BlasMod
 
         PermanentStatsDebugPanel.EnsureCreated();
 
-        if (CoopSettings.Camera) CameraTargetModeIndicator.Show(CameraTargetDebugToggle.Mode);
 
 
 

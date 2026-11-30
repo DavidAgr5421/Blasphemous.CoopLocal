@@ -311,8 +311,11 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         UpdateHeaderAndViews();
     }
 
+    public static int LastClosedFrame = -100;
+
     public void Hide()
     {
+        LastClosedFrame = Time.frameCount;
         IsOpen = false;
         ActiveSlotIndex = -1;
         isListeningForInput = false;
@@ -755,7 +758,40 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 [HarmonyLib.HarmonyPatch(typeof(Gameplay.UI.UIController), "Update")]
 internal static class UIController_Update_CoopPause_Patch
 {
-    private static bool Prefix()
+    private static int lastVanillaUiFrame = -100;
+    private static System.Reflection.FieldInfo blockingWidgetsField;
+
+    /// <summary>True while any vanilla menu/popup/widget is open or closing, so Esc must be left to vanilla.</summary>
+    private static bool VanillaUiBusy(Gameplay.UI.UIController ui)
+    {
+        try
+        {
+            if (ui == null) return false;
+            if (ui.IsShowingMenu || ui.IsShowingPopUp() || ui.IsTutorialActive()) return true;
+            var dialog = ui.GetDialog();
+            if (dialog != null && dialog.IsShowingDialog()) return true;
+            if (Core.Input != null && Core.Input.HasBlocker("INVENTORY")) return true;
+            if (PrieDieuCoopSync.IsKneeling) return true;
+            if (blockingWidgetsField == null)
+                blockingWidgetsField = HarmonyLib.AccessTools.Field(typeof(Gameplay.UI.UIController), "allUIBLockingWidgets");
+            var list = blockingWidgetsField != null ? blockingWidgetsField.GetValue(ui) as System.Collections.IList : null;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var w = list[i] as Gameplay.UI.Others.MenuLogic.BasicUIBlockingWidget;
+                    if (w != null && (w.IsActive() || w.IsFading)) return true;
+                }
+            }
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static bool Prefix(Gameplay.UI.UIController __instance)
     {
         if (CoopPlayerPauseMenu.IsOpen || CoopDebugMenu.IsOpen)
         {
@@ -766,6 +802,13 @@ internal static class UIController_Update_CoopPause_Patch
         // en lugar del menú vanilla, y el anfitrión ya no lo abre en su pantalla.
         if (Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient)
         {
+            if (VanillaUiBusy(__instance))
+            {
+                lastVanillaUiFrame = Time.frameCount;
+                return true;
+            }
+            if (Time.frameCount - lastVanillaUiFrame <= 10 || Time.frameCount - CoopPlayerPauseMenu.LastClosedFrame <= 2)
+                return true;
             int slot = ClientPausePressedSlot();
             if (slot >= 0)
             {
@@ -779,6 +822,7 @@ internal static class UIController_Update_CoopPause_Patch
     /// <summary>Puesto del jugador local de este cliente que acaba de pulsar su botón de pausa (Esc en teclado, Start en mando), o -1.</summary>
     private static int ClientPausePressedSlot()
     {
+        if (Gameplay.UI.UIController.instance != null && Gameplay.UI.UIController.instance.IsShowingMenu) return -1;
         var locals = Blasphemous.CoopLocal.MultiPlayer.OnlineLocalPlayers.All;
         int[] mine = Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.LocalAssignedSlots;
         if (locals.Count == 0)

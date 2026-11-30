@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -67,7 +68,7 @@ internal static class CoopOnlineSync
     }
 
     // ------------------------------------------------------------------ Prie-dieus encendidos
-    private static string PrieKey(PrieDieu p)
+    internal static string PrieKey(PrieDieu p)
     {
         Vector3 pos = p.transform.position;
         return Mathf.RoundToInt(pos.x * 10f) + "_" + Mathf.RoundToInt(pos.y * 10f);
@@ -133,6 +134,59 @@ internal static class CoopOnlineSync
                 catch (Exception e) { SwallowedExceptions.Report(e, "CoopOnlineSync:prie"); }
             }
         }
+    }
+}
+
+/// <summary>Host: streams the P1 prie-dieu kneel animation (child interactorAnimator state) to online clients.</summary>
+internal static class CoopHostPrieKneel
+{
+    private static readonly Dictionary<string, int> lastHash = new Dictionary<string, int>();
+
+    private static void Send(PrieDieu prie, byte kind, int hash, float norm, bool flip)
+    {
+        using (MemoryStream ms = new MemoryStream())
+        using (BinaryWriter w = new BinaryWriter(ms, Encoding.UTF8))
+        {
+            w.Write((byte)CoopPacketType.PrieDieuAnim);
+            w.Write(CoopOnlineSync.PrieKey(prie));
+            w.Write(kind);
+            w.Write(hash);
+            w.Write(norm);
+            w.Write(flip);
+            byte[] packet = ms.ToArray();
+            foreach (CSteamID id in CoopNetworkManager.ConnectedClientIds())
+                CoopNetworkManager.SendPacket(id, packet, 0, EP2PSend.k_EP2PSendReliable);
+        }
+    }
+
+    internal static void Sample(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer)
+    {
+        if (!CoopNetworkManager.IsOnlineHost || prie == null || anim == null) return;
+        AnimatorStateInfo st = anim.GetCurrentAnimatorStateInfo(0);
+        string key = CoopOnlineSync.PrieKey(prie);
+        if (lastHash.TryGetValue(key, out int prev) && prev == st.fullPathHash) return;
+        lastHash[key] = st.fullPathHash;
+        Send(prie, 1, st.fullPathHash, st.normalizedTime, entityRenderer != null && entityRenderer.flipX);
+    }
+
+    internal static void OnUse(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer)
+    {
+        if (!CoopNetworkManager.IsOnlineHost || prie == null) return;
+        lastHash.Remove(CoopOnlineSync.PrieKey(prie));
+        prie.StartCoroutine(SampleNextFrame(prie, anim, entityRenderer));
+    }
+
+    private static IEnumerator SampleNextFrame(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer)
+    {
+        yield return null;
+        Sample(prie, anim, entityRenderer);
+    }
+
+    internal static void OnEnd(PrieDieu prie)
+    {
+        if (!CoopNetworkManager.IsOnlineHost || prie == null) return;
+        lastHash.Remove(CoopOnlineSync.PrieKey(prie));
+        Send(prie, 2, 0, 0f, false);
     }
 }
 

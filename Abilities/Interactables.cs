@@ -95,6 +95,8 @@ internal static class Interactable_InteractionTriggered_Patch
 
     private static void Postfix(Interactable __instance, ref bool __result)
     {
+        // Online client: the host is authoritative for interactables; the local mirror penitent must never trigger them.
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient) { __result = false; return; }
         if (__instance == null) return;
 
         // Auto-clear stale OverlappedInteractor if no enemy is currently being executed
@@ -160,7 +162,11 @@ internal static class Interactable_InteractionTriggered_Patch
 
             if (Vector2.Distance(guest.transform.position, itemPos) <= 2.8f)
             {
-                if (Player2Input.GetInteractDown(slot) || Player2Input.GetUpDown(slot))
+                // Remote (Steam) guests: only the Interact button activates; Up (stick/D-pad) is movement/ladders for them.
+                bool guestPressed = CoopGameConfig.IsRemoteSlot(slot)
+                    ? Player2Input.GetInteractDown(slot)
+                    : (Player2Input.GetInteractDown(slot) || Player2Input.GetUpDown(slot));
+                if (guestPressed)
                 {
                     if (guest.IsJumping && !interactableWhileJumping) continue;
                     if (guest.IsGrabbingCliffLede) continue;
@@ -1070,6 +1076,14 @@ internal static class Door_EnterDoor_Coop_Patch
 
     private static bool Prefix(Door __instance)
     {
+        // Online client: the party transition is driven by the host's copy of this player.
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient)
+        {
+            DashParryDebugLog.LogOnce("DoorTrigger.clientSuppressed." + __instance.GetInstanceID(),
+                $"[DoorTrigger] EnterDoor suprimido en cliente online: '{__instance.name}'");
+            return false;
+        }
+
         if (Core.LevelManager != null && Core.LevelManager.InsideChangeLevel)
         {
             return false;

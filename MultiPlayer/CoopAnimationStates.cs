@@ -1,154 +1,87 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Blasphemous.CoopLocal.MultiPlayer;
 
-public class PlayerAnimState
-{
-    public string Name { get; set; }
-    public string[] ParameterNames { get; set; }
-    public bool[] ParameterValues { get; set; }
-
-    public PlayerAnimState(string name, string[] parameterNames, bool[] parameterValues)
-    {
-        Name = name;
-        ParameterNames = parameterNames;
-        ParameterValues = parameterValues;
-    }
-}
-
 /// <summary>
-/// Mapeo comprimido de animaciones del Penitente a 1 byte (0-108).
-/// Permite replicar fielmente cualquier estado de animación del Anfitrión al Cliente con sobrecarga de red mínima.
+/// Replicates the Penitent animator: layer-0 state hash + normalized time + a bitmask of the controller's bool params.
+/// The client puppet applies the bools every packet and force-plays the state when it diverges.
 /// </summary>
 public static class CoopAnimationStates
 {
-    public static readonly PlayerAnimState[] Animations = new PlayerAnimState[]
+    // Fixed order = bit index in the ulong mask. All verified as Bool params in the Penitent controller.
+    public static readonly string[] SyncedBools =
     {
-        // Idling
-        new PlayerAnimState("Idle", new string[] { "GROUNDED", "RUN_STEP", "IS_CLIMBING_LADDER", "IS_IDLE_MODE", "IS_DIALOGUE_MODE" }, new bool[] { true, false, false, false, false }),
-        new PlayerAnimState("IdleMode", new string[] { "IS_IDLE_MODE" }, new bool[] { true }),
-        new PlayerAnimState("IdleModeLoop", new string[] { "IS_IDLE_MODE" }, new bool[] { true }),
-        new PlayerAnimState("IdleToSheathed", new string[] { }, new bool[] { }),
-        new PlayerAnimState("SheathedLoop", new string[] { "IS_DIALOGUE_MODE" }, new bool[] { true }),
-        new PlayerAnimState("SheathedToIdle", new string[] { }, new bool[] { }),
-
-        // Running, dashing, & crouching
-        new PlayerAnimState("Run", new string[] { "GROUNDED", "IS_CLIMBING_LADDER", "RUNNING" }, new bool[] { true, false, true }),
-        new PlayerAnimState("Run Step", new string[] { "GROUNDED", "IS_CLIMBING_LADDER", "RUNNING" }, new bool[] { true, false, true }),
-        new PlayerAnimState("Run Start", new string[] { "GROUNDED", "IS_CLIMBING_LADDER", "RUNNING" }, new bool[] { true, false, true }),
-        new PlayerAnimState("Run Stop", new string[] { "GROUNDED", "IS_CLIMBING_LADDER", "RUNNING" }, new bool[] { true, false, false }),
-        new PlayerAnimState("Start_Run_After_Dash", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("Dash", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("Dash_Stop", new string[] { "GROUNDED", "RUNNING" }, new bool[] { true, false }),
-        new PlayerAnimState("Crouch Down", new string[] { "IS_CROUCH", "STEP_ON_LADDER" }, new bool[] { true, false }),
-        new PlayerAnimState("Crouch Up", new string[] { "RUNNING" }, new bool[] { false }),
-
-        // Jumping, falling, & landing
-        new PlayerAnimState("Jump", new string[] { "STICK_ON_WALL", "IS_CLIMBING_LADDER", "IS_GRABBING_CLIFF_LEDE", "GROUNDED", "AXIS_THRESHOLD" }, new bool[] { false, false, false, false, false }),
-        new PlayerAnimState("Jump Forward", new string[] { "STICK_ON_WALL", "IS_CLIMBING_LADDER", "IS_GRABBING_CLIFF_LEDE", "GROUNDED", "AXIS_THRESHOLD" }, new bool[] { false, false, false, false, true }),
-        new PlayerAnimState("Jump Off", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("Falling", new string[] { "STICK_ON_WALL", "IS_CLIMBING_LADDER", "IS_GRABBING_CLIFF_LEDE", "GROUNDED", "AXIS_THRESHOLD" }, new bool[] { false, false, false, false, false }),
-        new PlayerAnimState("Falling Forward", new string[] { "STICK_ON_WALL", "IS_CLIMBING_LADDER", "IS_GRABBING_CLIFF_LEDE", "GROUNDED" }, new bool[] { false, false, false, false }),
-        new PlayerAnimState("Falling Over", new string[] { "GROUNDED" }, new bool[] { false }),
-        new PlayerAnimState("Falling Back Grounded", new string[] { }, new bool[] { }),
-        new PlayerAnimState("Landing", new string[] { "IS_CLIMBING_LADDER", "RUNNING", "GROUNDED" }, new bool[] { false, false, true }),
-        new PlayerAnimState("Landing Running", new string[] { "IS_CLIMBING_LADDER", "GROUNDED" }, new bool[] { false, true }),
-        new PlayerAnimState("HardLanding", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("Grounding Over", new string[] { }, new bool[] { }),
-        new PlayerAnimState("penitent_getting_up", new string[] { }, new bool[] { }),
-        
-        // Wall, ladder, & ledge climbing
-        new PlayerAnimState("WallClimbContact", new string[] { "STICK_ON_WALL" }, new bool[] { true }),
-        new PlayerAnimState("WallClimbIdle", new string[] { "STICK_ON_WALL" }, new bool[] { true }),
-        new PlayerAnimState("WallClimbJump", new string[] { }, new bool[] { }),
-        new PlayerAnimState("WallClimbUnhang", new string[] { }, new bool[] { }),
-        new PlayerAnimState("grab_ladder_to_go_up", new string[] { }, new bool[] { }),
-        new PlayerAnimState("grab_ladder_to_go_down", new string[] { }, new bool[] { }),
-        new PlayerAnimState("ladder_going_up", new string[] { }, new bool[] { }),
-        new PlayerAnimState("ladder_going_down", new string[] { "LADDER_SLIDING", "GROUNDED" }, new bool[] { false, false }),
-        new PlayerAnimState("release_ladder_to_floor_up", new string[] { }, new bool[] { }),
-        new PlayerAnimState("release_ladder_to_floor_down", new string[] { }, new bool[] { }),
-        new PlayerAnimState("ladder_sliding", new string[] { "LADDER_SLIDING", "GROUNDED" }, new bool[] { true, false }),
-        new PlayerAnimState("Player_hangonledge", new string[] { }, new bool[] { }),
-        new PlayerAnimState("Player_Climb_Edge", new string[] { }, new bool[] { }),
-
-        // Parrying, hurting, & dying
-        new PlayerAnimState("ParryStart", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("ParryChance", new string[] { "PARRY", "GROUNDED" }, new bool[] { false, true }),
-        new PlayerAnimState("ParryFailed", new string[] { }, new bool[] { }),
-        new PlayerAnimState("ParrySuccess", new string[] { }, new bool[] { }),
-        new PlayerAnimState("ParryRepost", new string[] { }, new bool[] { }),
-        new PlayerAnimState("Hurt", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("Hurt In The Air", new string[] { "GROUNDED" }, new bool[] { false }),
-        new PlayerAnimState("Death", new string[] { "IS_DEAD" }, new bool[] { true }),
-        new PlayerAnimState("Death Spike", new string[] { }, new bool[] { }),
-        new PlayerAnimState("Death Fall", new string[] { }, new bool[] { }),
-
-        // Regular attacks
-        new PlayerAnimState("Attack", new string[] { "GROUNDED", "RUNNING" }, new bool[] { true, false }),
-        new PlayerAnimState("Attack_Running", new string[] { "GROUNDED", "RUNNING" }, new bool[] { true, false }),
-        new PlayerAnimState("GroundUpwardAttack", new string[] { }, new bool[] { }),
-        new PlayerAnimState("Crouch Attack", new string[] { "IS_CROUCH" }, new bool[] { true }),
-        new PlayerAnimState("Air Attack 1", new string[] { "GROUNDED", "AXIS_THRESHOLD" }, new bool[] { false, true }),
-        new PlayerAnimState("Air Attack 2", new string[] { "GROUNDED", "AXIS_THRESHOLD" }, new bool[] { false, true }),
-        new PlayerAnimState("AirUpwardAttack", new string[] { "GROUNDED", "AXIS_THRESHOLD" }, new bool[] { false, false }),
-        new PlayerAnimState("GuardSlide", new string[] { }, new bool[] { }),
-        new PlayerAnimState("GuardToIdle",  new string[] { }, new bool[] { }),
-
-        // Skill attacks
-        new PlayerAnimState("Combo_1", new string[] { "RUNNING" }, new bool[] { false }),
-        new PlayerAnimState("Combo_2", new string[] { "RUNNING" }, new bool[] { false }),
-        new PlayerAnimState("Combo_3", new string[] { "RUNNING" }, new bool[] { false }),
-        new PlayerAnimState("Combo_4", new string[] { "RUNNING" }, new bool[] { false }),
-        new PlayerAnimState("ComboFinisherUp", new string[] { }, new bool[] { }),
-        new PlayerAnimState("ComboFinisherDown", new string[] { }, new bool[] { }),
-        new PlayerAnimState("Start Charging", new string[] { "IS_ATTACK_HOLD" }, new bool[] { true }),
-        new PlayerAnimState("Charging", new string[] { "IS_ATTACK_HOLD", "CHARGE_ATTACK_TIER" }, new bool[] { true, false }),
-        new PlayerAnimState("ChargedLoop", new string[] { "IS_ATTACK_HOLD" }, new bool[] { true }),
-        new PlayerAnimState("Charged Attack Effect", new string[] { "IS_ATTACK_HOLD" }, new bool[] { true }),
-        new PlayerAnimState("Charged Attack Effect Upgraded", new string[] { }, new bool[] { }),
-        new PlayerAnimState("Charged Attack", new string[] { }, new bool[] { }),
-        new PlayerAnimState("GroundRangeAttack", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("MidAirRangeAttack", new string[] { "GROUNDED" }, new bool[] { false }),
-        new PlayerAnimState("VerticalAttackStart", new string[] { }, new bool[] { }),
-        new PlayerAnimState("VerticalAttackFalling", new string[] { "GROUNDED" }, new bool[] { false }),
-        new PlayerAnimState("VerticalAttackLanding", new string[] { }, new bool[] { }),
-        new PlayerAnimState("LungeAttack", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("LungeAttack_Lv2", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("LungeAttack_Lv3", new string[] { "GROUNDED" }, new bool[] { true }),
-
-        // Miscellaneous
-        new PlayerAnimState("ThrowbackTrans", new string[] { }, new bool[] { }),
-        new PlayerAnimState("ThrowbackDesc", new string[] { }, new bool[] { }),
-        new PlayerAnimState("Healing", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("AuraTransform", new string[] { }, new bool[] { }),
-        new PlayerAnimState("FervourPenance", new string[] { "GROUNDED" }, new bool[] { true }),
-        new PlayerAnimState("HighWillsRespawn", new string[] { }, new bool[] { }),
-        new PlayerAnimState("RegresoAPuerto", new string[] { }, new bool[] { })
+        "GROUNDED", "RUNNING", "RUN_STEP", "IS_CROUCH", "CROUCH_ATTACKING", "ATTACKING", "AIR_ATTACKING", "DASHING",
+        "FALLING", "AXIS_THRESHOLD", "IS_CLIMBING_LADDER", "IS_GRABBING_LADDER", "IS_COLLIDING_LADDER", "STEP_ON_LADDER",
+        "LADDER_SLIDING", "IS_GRABBING_CLIFF_LEDE", "STICK_ON_WALL", "IS_HURT", "IS_DEAD", "IS_JUMPING_OFF",
+        "CAN_JUMP_OFF", "CAN_AIR_ATTACK", "IS_ATTACK_HOLD", "IS_ATTACK_CHARGED", "CHARGE_ATTACK_TIER", "IS_IDLE_MODE",
+        "IS_DIALOGUE_MODE", "JOYSTICK_UP", "JOYSTICK_DOWN", "PARRY", "THROW", "VERTICAL_ATTACK", "DEMAKE"
     };
 
-    public static byte GetAnimationIndex(Animator anim)
+    private static readonly int[] BoolHashes = BuildHashes();
+
+    // Per-controller: which synced bools the animator actually has (bit mask of indices).
+    private static readonly Dictionary<int, ulong> ControllerParamMask = new Dictionary<int, ulong>();
+
+    private static int[] BuildHashes()
     {
-        if (anim == null) return 0;
-        AnimatorStateInfo state = anim.GetCurrentAnimatorStateInfo(0);
-        for (byte i = 0; i < Animations.Length; i++)
-        {
-            if (state.IsName(Animations[i].Name))
-            {
-                return i;
-            }
-        }
-        return 255;
+        int[] h = new int[SyncedBools.Length];
+        for (int i = 0; i < h.Length; i++) h[i] = Animator.StringToHash(SyncedBools[i]);
+        return h;
     }
 
-    public static void ApplyAnimation(Animator anim, byte animIndex)
+    private static ulong GetParamMask(Animator anim)
     {
-        if (anim == null || animIndex >= Animations.Length) return;
-        PlayerAnimState state = Animations[animIndex];
-        for (int i = 0; i < state.ParameterNames.Length; i++)
+        RuntimeAnimatorController c = anim.runtimeAnimatorController;
+        int key = c != null ? c.GetInstanceID() : 0;
+        if (ControllerParamMask.TryGetValue(key, out ulong mask)) return mask;
+
+        mask = 0;
+        foreach (AnimatorControllerParameter p in anim.parameters)
         {
-            anim.SetBool(state.ParameterNames[i], state.ParameterValues[i]);
+            if (p.type != AnimatorControllerParameterType.Bool) continue;
+            for (int i = 0; i < BoolHashes.Length; i++)
+            {
+                if (BoolHashes[i] == p.nameHash) mask |= 1UL << i;
+            }
         }
-        anim.Play(state.Name);
+        ControllerParamMask[key] = mask;
+        return mask;
+    }
+
+    public static int GetStateHash(Animator anim)
+    {
+        return anim == null ? 0 : anim.GetCurrentAnimatorStateInfo(0).fullPathHash;
+    }
+
+    public static byte GetNormTime(Animator anim)
+    {
+        if (anim == null) return 0;
+        float t = anim.GetCurrentAnimatorStateInfo(0).normalizedTime;
+        t = t - Mathf.Floor(t);
+        return (byte)Mathf.Clamp(Mathf.RoundToInt(t * 255f), 0, 255);
+    }
+
+    public static ulong ReadBools(Animator anim)
+    {
+        if (anim == null) return 0;
+        ulong mask = GetParamMask(anim);
+        ulong bits = 0;
+        for (int i = 0; i < BoolHashes.Length; i++)
+        {
+            if ((mask & (1UL << i)) != 0 && anim.GetBool(BoolHashes[i])) bits |= 1UL << i;
+        }
+        return bits;
+    }
+
+    public static void WriteBools(Animator anim, ulong bits)
+    {
+        if (anim == null) return;
+        ulong mask = GetParamMask(anim);
+        for (int i = 0; i < BoolHashes.Length; i++)
+        {
+            if ((mask & (1UL << i)) != 0) anim.SetBool(BoolHashes[i], (bits & (1UL << i)) != 0);
+        }
     }
 }
