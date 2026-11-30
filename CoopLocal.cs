@@ -435,6 +435,9 @@ public class CoopLocal : BlasMod
 
 
 
+        // [SpawnDiag] solo logs: confirma PlayerCount al llegar al spawn de P1 (antes del early return)
+        Blasphemous.ModdingAPI.ModLog.Info($"[SpawnDiag] OnPlayerSpawn PlayerCount={CoopGameConfig.PlayerCount} IsCoopEnabled={CoopGameConfig.IsCoopEnabled}", Main.CoopLocal);
+
         if (!CoopGameConfig.IsCoopEnabled || CoopGameConfig.PlayerCount < 2)
 
         {

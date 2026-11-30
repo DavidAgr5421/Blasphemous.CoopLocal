@@ -520,6 +520,15 @@ public class CoopNetworkManager : MonoBehaviour
         if (Main.CoopLocal != null)
         {
             Blasphemous.ModdingAPI.ModLog.Info($"[CoopNetwork] ¡Handshake Aceptado! Puestos asignados: {LocalAssignedSlots.Length} de {requested} (primero: P{LocalAssignedSlot + 1}). Escena anfitrión: '{acc.CurrentScene}'", Main.CoopLocal);
+
+            // [HandshakeDiag] configuración local de co-op y dispositivos asignados a cada puesto (solo logs)
+            string localsDesc = "";
+            for (int i = 0; i < OnlineLocalPlayers.Count; i++)
+            {
+                OnlineLocalPlayer lp = OnlineLocalPlayers.All[i];
+                localsDesc += $" [{i}: slot=P{lp.Slot + 1} name='{lp.Name}' device={lp.Device}]";
+            }
+            Blasphemous.ModdingAPI.ModLog.Info($"[HandshakeDiag] PlayerCount={CoopGameConfig.PlayerCount} IsCoopEnabled={CoopGameConfig.IsCoopEnabled} locals:{localsDesc}", Main.CoopLocal);
         }
 
         // Cargar la escena del anfitrión si el cliente no está en ella
@@ -630,6 +639,8 @@ public class CoopNetworkManager : MonoBehaviour
         }
     }
 
+    private float nextDashDiagLog; // [DashDiag] throttle (solo logs)
+
     /// <summary>Lee el dispositivo de UN jugador local y envía su input al anfitrión para su puesto.</summary>
     private void SendLocalInput(int slot, OnlineLocalDevice device)
     {
@@ -688,6 +699,22 @@ public class CoopNetworkManager : MonoBehaviour
 
         // Con un menú propio abierto (el juego ya no se pausa en online) su personaje no debe moverse en el anfitrión
         if (Player2MenuView.IsShowingAnyMenu || CoopPlayerPauseMenu.IsOpen) { buttons = CoopButtonFlags.None; ax = 0f; ay = 0f; }
+
+        // [DashDiag] throttled 0.5s: input de dash/abajo que sale hacia el anfitrión (solo logs)
+        if ((buttons & (CoopButtonFlags.Dash | CoopButtonFlags.Down)) != 0 && Time.unscaledTime >= nextDashDiagLog)
+        {
+            nextDashDiagLog = Time.unscaledTime + 0.5f;
+            string padName = pad != null ? pad.name : "null";
+            var axes = new System.Text.StringBuilder();
+            if (pad != null)
+            {
+                for (int a = 0; a <= 5; a++) axes.Append(a > 0 ? " " : "").Append(a).Append('=').Append(pad.GetAxis(a).ToString("F3"));
+            }
+            DashParryDebugLog.LogVerbose(
+                $"[DashDiag] slot=P{slot + 1} device={device} pad={padName} axes[{axes}] " +
+                $"GetDashHeld={pad != null && Player2Pad.GetDashHeld(pad)} GetDown={pad != null && Player2Pad.GetDown(pad)} " +
+                $"buttons=0x{((int)buttons).ToString("X")}");
+        }
 
         // Empaquetar y enviar a 60Hz sin retraso (UnreliableNoDelay); un paquete por puesto
         PlayerInputData inputData = new PlayerInputData
