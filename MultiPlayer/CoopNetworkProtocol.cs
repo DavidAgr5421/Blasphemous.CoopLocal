@@ -25,6 +25,7 @@ public enum CoopPacketType : byte
     SlotInfo = 39,
     PrieDieuState = 40,
     SceneState = 41,
+    PrieDieuAnim = 42,
     Disconnect = 99
 }
 
@@ -63,7 +64,9 @@ public struct PlayerStateSync
     public float PosX;
     public float PosY;
     public bool FacingRight;
-    public byte AnimIndex;
+    public int AnimStateHash;   // fullPathHash, layer 0
+    public byte AnimNormTime;   // (normalizedTime % 1) * 255
+    public ulong AnimBools;     // CoopAnimationStates.SyncedBools bitmask
     public float CurrentHp;
     public float MaxHp;
     public float CurrentFervour;
@@ -283,7 +286,9 @@ public static class CoopNetworkProtocol
                 writer.Write(p.PosX);
                 writer.Write(p.PosY);
                 writer.Write(p.FacingRight);
-                writer.Write(p.AnimIndex);
+                writer.Write(p.AnimStateHash);
+                writer.Write(p.AnimNormTime);
+                writer.Write(p.AnimBools);
                 writer.Write(p.CurrentHp);
                 writer.Write(p.MaxHp);
                 writer.Write(p.CurrentFervour);
@@ -313,7 +318,9 @@ public static class CoopNetworkProtocol
                 p.PosX = reader.ReadSingle();
                 p.PosY = reader.ReadSingle();
                 p.FacingRight = reader.ReadBoolean();
-                p.AnimIndex = reader.ReadByte();
+                p.AnimStateHash = reader.ReadInt32();
+                p.AnimNormTime = reader.ReadByte();
+                p.AnimBools = reader.ReadUInt64();
                 p.CurrentHp = reader.ReadSingle();
                 p.MaxHp = reader.ReadSingle();
                 p.CurrentFervour = reader.ReadSingle();
