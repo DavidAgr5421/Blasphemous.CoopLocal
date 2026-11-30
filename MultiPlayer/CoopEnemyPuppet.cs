@@ -80,14 +80,22 @@ public class CoopEnemyPuppet : MonoBehaviour
         }
 
         // Animation
-        if (e.AnimShortHash != 0 && e.AnimShortHash != TargetAnimHash)
+        if (e.AnimShortHash != 0)
         {
-            TargetAnimHash = e.AnimShortHash;
             try
             {
                 Animator anim = Enemy.Animator;
                 if (anim != null && anim.isActiveAndEnabled && anim.HasState(0, e.AnimShortHash))
-                    anim.Play(e.AnimShortHash, 0, TargetAnimNormTime);
+                {
+                    bool hostChanged = e.AnimShortHash != TargetAnimHash;
+                    // Local animator drifted (its own transitions) while the host stayed in the same state.
+                    bool drifted = anim.GetCurrentAnimatorStateInfo(0).shortNameHash != e.AnimShortHash && !anim.IsInTransition(0);
+                    if (hostChanged || drifted)
+                    {
+                        TargetAnimHash = e.AnimShortHash;
+                        anim.Play(e.AnimShortHash, 0, TargetAnimNormTime);
+                    }
+                }
             }
             catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "CoopEnemyPuppet.cs:92"); }
         }

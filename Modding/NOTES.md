@@ -1944,6 +1944,13 @@ algo) si se hubieran aplicado a ciegas.
 6. **Safety (cliente)**: `InputBlocked` continuo > 20 s (con `Time.time`) y `Cinematics.cinematicRunning` false -> `SetFreeCamera(false)` si `lastCameraValid`, `ResetManager()`, y `SetBlocker("COOP_SAFETY_TMP")` true/false para recalcular `InputBlocked`. Log `[EnemySync] safety unblock`.
 7. **Riesgos conocidos / pendiente de playtest**: (a) suprimir `Gate.Use` en el cliente puede bloquear gates legitimas solo-locales (revisar los LogOnce `Gate.Use suprimido`); (b) flags aplicados tarde no re-ejecutan FSMs Playmaker ya terminados, y los flags solo-TRUE no limpian los que el cliente tenga TRUE y el host no; (c) el hash de gateId depende de que escena/jerarquia/posicion coincidan (id duplicado = se ignora el segundo); (d) `BossScripting` (ej. Piety) no envia `BossEvent` (solo `BossFightManager`), el cliente no vera barra de vida en esos jefes; (e) el timeout de 20 s puede desbloquear dialogos/menus largos que usen blockers (sin cinematica); (f) `BroadcastEvent`/Prefix no verificado en runtime; (g) la salida `[EnemySync][Boss]` alimenta el diseno de D2.
 
+### Ronda 113 - Diagnóstico online cliente (sin cambio de comportamiento)
+Añade logs [PuppetDiag], [PuppetDiag-state] y de input del cliente para confirmar atasco dash/crouch, skins/nombres de títere no visibles. Pendiente de playtest con logs del cliente.
+- `MultiPlayer/CoopClientWorldSync.cs`: `[PuppetDiag] P{n}` (ModLog.Info, una vez por títere creado en `GetOrCreatePuppet`: root activo/posición, sr enabled/sprite/sorting, anim enabled/controller, nameTag activo/mesh/font/text). `[PuppetDiag-state] P{n}` (LogVerbose, cada 2 s por títere: `anim.shortNameHash`, AnimIndex, nombre de `CoopAnimationStates.Animations`). Cuerpo del `for` de `ApplyWorldState` envuelto en try/catch -> `SwallowedExceptions.Report(e, "puppet:apply")`. Campo nuevo `PlayerPuppet.NextDiagStateLog`.
+- `MultiPlayer/CoopNetworkManager.cs`: `[DashDiag]` (LogVerbose, throttle 0.5 s, `SendLocalInput`, cuando `buttons` contiene Dash o Down tras la supresión de menús): slot, device, nombre del pad, ejes 0..5, `GetDashHeld`, `GetDown`, buttons en hex. `[HandshakeDiag]` (ModLog.Info en `HandleHandshakeAccept`): PlayerCount, IsCoopEnabled y, por cada `OnlineLocalPlayers` (slot/name/device).
+- `CoopLocal.cs` `OnPlayerSpawn`: `[SpawnDiag]` (ModLog.Info) con PlayerCount/IsCoopEnabled antes del early return de co-op.
+- Nota de uso: `[PuppetDiag-state]` y `[DashDiag]` solo se escriben con `VerboseDebugLog=true` en la config de co-op (van a debug_log.txt, no a LogOutput.log). `[PuppetDiag]`, `[HandshakeDiag]` y `[SpawnDiag]` van a LogOutput.log.
+
 ## UI font scale (F4)
 - `MultiPlayer/CoopUiFontScale.cs`: per-menu text multiplier (Setup/Join/MatchConfig/Pause/Debug F8 + global), applied to every Text under the menu canvases by canvas name. F4 opens IMGUI editor; Ctrl+S/GUARDAR writes `coop_ui_fonts.cfg` in LocalLow/.../CoopLocalMod. Bake calibrated values into `CoopUiFontSettings.Defaults`.
 - Skill tree defaults rebaked from the user F7 save (CurrentTreeLayoutVersion=3).
@@ -2015,3 +2022,14 @@ algo) si se hubieran aplicado a ciegas.
 ## Hardening Phase 4 (quality)
 - `Input/FrameEdge.cs`: pure once-per-frame rising-edge helper; `Player2Input.GetUpDown/GetJumpDown` now use it. 4 new unit tests (`Tests/FrameEdgeTests.cs`); suite is 24 passing (`cd Tests && dotnet test`).
 - Not done on purpose: migrating the ~27 `CoopLocal.GetAllExtraPlayers()` call sites (the iterator allocation is tiny; a cached list would risk "collection modified" in nested loops) and the big partial-class splits (pure moves with no behaviour gain; do them in a quiet moment, one file at a time).
+
+## Online playtest 2026-11-29 (online client bugs 1-9)
+- Full write-up: `Modding/dev-handoff/` (README status table, briefing, diagnoses). Nothing tested in game yet; builds clean.
+- Puppet animator: new anim sync (state hash + norm time + bool bitmask, `ProtocolVersion` 6) and `PuppetBehaviourGate` (vanilla Player StateMachineBehaviours skipped on client puppets). Fixes host crouch lock, invisible host attacks/heal anim, client stuck crouched, client NREs.
+- Prie-dieu on client: prompt by puppet distance (`CoopClientInteractPrompts`), remote slots interact-only (no Up), client never triggers interactables locally, host kneel replicated (`PrieDieuAnim = 42`).
+- Rooms: client doors blocked; host pulls mismatched clients back (`SendSceneChangeTo`); client resends SceneReady when already in the scene.
+- Enemies: arena puppets reactivated, anim drift corrected, WheelCarrier behaviour guard, `[EnemySync][Unregistered]` diagnostic.
+- Camera: client frames all live puppets; F10 toggle always available; fading top-center indicator.
+- Esc: client co-op menu no longer opens while a vanilla menu/popup/dialog is open or just closed.
+- Pending: remote HP/flasks display (bug 3), slash VFX, guest/Altar kneel, make client's hidden Penitent inert.
+- Recurring pattern: on the online client, anything vanilla that reads `Core.Logic.Penitent` or runs StateMachineBehaviours acts on the hidden mirror penitent; gate it by `IsOnlineClient` / `IsPuppetAnimator`.
