@@ -1,7 +1,8 @@
 ; Instalador grafico (setup.exe) de Blasphemous CoopLocal - Inno Setup 6 (https://jrsoftware.org/isinfo.php)
-; Compilar: iscc installer\CoopLocal.iss   (antes ejecuta installer\make-release.ps1 para preparar dist\payload)
+; Compilar: iscc installer\CoopLocal.iss   (antes ejecuta installer\make-release.ps1 para preparar dist\payload y dist\deps)
+; El setup incluye BepInEx (Modding Tools oficiales) y el Modding API: instala todo sin internet.
 #define AppName "Blasphemous CoopLocal"
-#define AppVersion "1.0.1"
+#define AppVersion "1.0.2"
 
 [Setup]
 AppId={{B7A5C3E0-6C6B-4D3B-9E57-0C00FE100001}
@@ -27,7 +28,15 @@ WizardStyle=modern
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Tasks]
+Name: "deps"; Description: "Instalar / actualizar BepInEx y el Modding API (incluidos en este setup, recomendado)"
+
 [Files]
+; Dependencias (BepInEx + Doorstop + MultiFolderLoader + Modding API). No se borran al desinstalar el mod.
+Source: "..\dist\deps\game\BepInEx\config\BepInEx.cfg"; DestDir: "{app}\BepInEx\config"; Tasks: deps; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\dist\deps\game\*"; Excludes: "\BepInEx\config\BepInEx.cfg"; DestDir: "{app}"; Tasks: deps; Flags: recursesubdirs createallsubdirs ignoreversion uninsneveruninstall
+Source: "..\dist\deps\modding\*"; DestDir: "{app}\Modding"; Tasks: deps; Flags: recursesubdirs createallsubdirs ignoreversion uninsneveruninstall
+; El mod
 Source: "..\dist\payload\*"; DestDir: "{app}\Modding"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Code]
@@ -69,11 +78,11 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  // El setup solo instala los archivos del mod. BepInEx y el Modding API se instalan aparte (ver README / INSTALL.md).
+  // Aviso solo si el usuario desmarco la tarea de dependencias y no las tenia ya.
   if CurStep = ssPostInstall then
   begin
     if not FileExists(ExpandConstant('{app}\Modding\plugins\ModdingAPI.dll')) then
       MsgBox('El mod se instalo, pero no se encontro el Modding API de Blasphemous (Modding\plugins\ModdingAPI.dll). '
-        + 'Instala BepInEx y el Modding API por separado antes de jugar; las instrucciones estan en el README / INSTALL.md.', mbInformation, MB_OK);
+        + 'Vuelve a ejecutar el setup con la opcion "Instalar / actualizar BepInEx y el Modding API" marcada.', mbInformation, MB_OK);
   end;
 end;
