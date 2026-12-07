@@ -45,7 +45,7 @@ internal static class PuppetBehaviourGate
         if (!_logged)
         {
             _logged = true;
-            Blasphemous.ModdingAPI.ModLog.Info($"[PuppetGate] {count} vanilla Player behaviour methods gated for client puppets", Main.CoopLocal);
+            Blasphemous.ModdingAPI.ModLog.Info($"[PuppetGate] {count} vanilla Player behaviour methods gated for client puppets"); // sin Main.CoopLocal: TargetMethods corre durante el constructor de CoopLocal, cuando aun es null
         }
     }
 
