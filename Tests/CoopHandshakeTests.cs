@@ -4,6 +4,8 @@ using Xunit;
 
 namespace Blasphemous.CoopLocal.Tests;
 
+// Shares the static OnlineLocalPlayers list with the other class of this collection: never run in parallel.
+[Collection("OnlineLocalPlayers")]
 public class CoopHandshakeTests
 {
     [Fact]
@@ -68,6 +70,28 @@ public class CoopHandshakeTests
         Assert.Equal((byte)1, back.AssignedSlot);
         Assert.Equal("D01Z01S01", back.CurrentScene);
         Assert.Equal("Host", back.HostPlayerName);
+    }
+
+    [Fact]
+    public void Cosmetics_RoundTrip_KeepsSlotNameColorAndSkin()
+    {
+        var d = new PlayerCosmeticsData { Slot = 2, Name = "Ana ñ", ColorIndex = 5, SkinId = "PENITENT_DEMAKE" };
+        byte[] bytes = CoopCosmeticsCodec.Serialize(d);
+        Assert.Equal(CoopCosmeticsCodec.PacketCosmetics, bytes[0]);
+
+        PlayerCosmeticsData back = CoopCosmeticsCodec.Deserialize(bytes);
+        Assert.Equal((byte)2, back.Slot);
+        Assert.Equal("Ana ñ", back.Name);
+        Assert.Equal(5, back.ColorIndex);
+        Assert.Equal("PENITENT_DEMAKE", back.SkinId);
+    }
+
+    [Fact]
+    public void Cosmetics_NullStrings_SerializeAsEmpty()
+    {
+        var back = CoopCosmeticsCodec.Deserialize(CoopCosmeticsCodec.Serialize(new PlayerCosmeticsData { Slot = 1, Name = null, SkinId = null }));
+        Assert.Equal("", back.Name);
+        Assert.Equal("", back.SkinId);
     }
 
     [Fact]

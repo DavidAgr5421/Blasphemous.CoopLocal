@@ -159,7 +159,9 @@ public class HudLayoutDebugEditor : MonoBehaviour
             int total = isMultiLayout ? 4 : 2;
             for (int i = 1; i < total; i++)
             {
-                Penitent guest = CoopPlayerRegistry.GetPenitent(i) ?? p1;
+                // A guest bar is never bound to P1: without a guest penitent the bar waits (CoopPlayers.TickGuestHudRetry).
+                Penitent guest = CoopPlayerRegistry.GetPenitent(i);
+                if (guest == null) continue;
                 CoopHealthBars.EnsureCreated(i, guest);
                 CoopFervourBars.EnsureCreated(i, guest);
             }

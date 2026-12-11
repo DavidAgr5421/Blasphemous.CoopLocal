@@ -114,13 +114,11 @@ public class CoopMatchConfigUI : MonoBehaviour
     private int selectedRowIdx = 0;  // 0=Modo, 1=Nombre, 2=Color, 3=Skin, 4=Eliminar/Añadir
     private int bottomButtonIdx = 0; // 0=Jugar, 1=Volver
 
-    // Edición de nombre
-    private bool isEditingName = false;
-    private string nameBuffer = "";
+    // Página de personalización por jugador (la misma del flujo online y de la nueva partida)
+    private CoopPlayerCustomizeScreen customizeScreen;
+    private GameObject mainPanelObj;
 
     private float inputCooldown = 0f;
-    private float cursorBlinkTimer = 0f;
-    private bool cursorVisible = true;
 
     private Font gameFont;
 
@@ -247,6 +245,10 @@ public class CoopMatchConfigUI : MonoBehaviour
 
         // Modal de Confirmación
         BuildConfirmationModal(rootCanvasObj.transform);
+
+        // Página de personalización de los jugadores locales (oculta hasta elegir una tarjeta)
+        mainPanelObj = mainPanel;
+        customizeScreen = new CoopPlayerCustomizeScreen(rootCanvasObj.transform, gameFont);
 
         rootCanvasObj.SetActive(false);
     }
@@ -530,7 +532,7 @@ public class CoopMatchConfigUI : MonoBehaviour
         legendText.fontSize = 13;
         legendText.alignment = TextAnchor.MiddleCenter;
         legendText.color = new Color(0.65f, 0.65f, 0.65f, 1f);
-        legendText.text = "[W/A/S/D / Flechas] Navegar   |   [ENTER] Seleccionar/Editar   |   [C] Copiar Código de Sala   |   [ESC] Volver";
+        legendText.text = "[W/A/S/D / Flechas] Navegar   |   [ENTER] Seleccionar / Personalizar jugador   |   [C] Copiar Código de Sala   |   [ESC] Volver";
     }
 
     private void BuildConfirmationModal(Transform parent)
@@ -645,9 +647,10 @@ public class CoopMatchConfigUI : MonoBehaviour
             selectedCardIdx = 0;
             selectedRowIdx = 0;
             bottomButtonIdx = 0;
-            isEditingName = false;
             isConfirmModalOpen = false;
             inputCooldown = 0.25f;
+            if (customizeScreen != null) customizeScreen.Hide();
+            if (mainPanelObj != null) mainPanelObj.SetActive(true);
 
             // Deshabilitar navegación vanilla de Unity UI
             if (UnityEngine.EventSystems.EventSystem.current != null)
@@ -692,8 +695,8 @@ public class CoopMatchConfigUI : MonoBehaviour
     private void Close()
     {
         IsOpen = false;
-        isEditingName = false;
         isConfirmModalOpen = false;
+        if (customizeScreen != null) customizeScreen.Hide();
 
         if (rootCanvasObj != null)
         {
@@ -782,6 +785,13 @@ public class CoopMatchConfigUI : MonoBehaviour
             }
         }
 
+        // Página de personalización abierta: recibe toda la entrada
+        if (customizeScreen != null && customizeScreen.IsVisible)
+        {
+            customizeScreen.Update();
+            return;
+        }
+
         float dt = Time.unscaledDeltaTime;
 
         // Temporizador de feedback
@@ -794,15 +804,6 @@ public class CoopMatchConfigUI : MonoBehaviour
             }
         }
 
-        // Parpadeo de cursor
-        cursorBlinkTimer += dt;
-        if (cursorBlinkTimer >= 0.45f)
-        {
-            cursorBlinkTimer = 0f;
-            cursorVisible = !cursorVisible;
-            if (isEditingName) UpdateDisplay();
-        }
-
         if (inputCooldown > 0f)
         {
             inputCooldown -= dt;
@@ -810,7 +811,7 @@ public class CoopMatchConfigUI : MonoBehaviour
         }
 
         // Atajo 'C' para copiar código de sala
-        if (!isEditingName && Input.GetKeyDown(KeyCode.C))
+        if (Input.GetKeyDown(KeyCode.C))
         {
             CopyRoomCode();
             return;
@@ -823,19 +824,12 @@ public class CoopMatchConfigUI : MonoBehaviour
             return;
         }
 
-        // Si se está editando nombre
-        if (isEditingName)
-        {
-            HandleNameTyping();
-            return;
-        }
-
         bool cancel = Input.GetKeyDown(KeyCode.Escape)
             || Input.GetKeyDown(KeyCode.JoystickButton1)
             || (Player2Pad.P1Pad != null && Player2Pad.ButtonDown(Player2Pad.P1Pad, "B Button", "Button B", "Circle", "Button 1", "B"))
             || (Player2Pad.Pad != null && Player2Pad.ButtonDown(Player2Pad.Pad, "B Button", "Button B", "Circle", "Button 1", "B"));
 
-        if (!isEditingName && (Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.JoystickButton2) || (Player2Pad.P1Pad != null && Player2Pad.ButtonDown(Player2Pad.P1Pad, "X Button", "Button X", "Square", "Button 2", "X"))))
+        if ((Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.JoystickButton2) || (Player2Pad.P1Pad != null && Player2Pad.ButtonDown(Player2Pad.P1Pad, "X Button", "Button X", "Square", "Button 2", "X"))))
         {
             CopyRoomCode();
             return;
@@ -848,7 +842,7 @@ public class CoopMatchConfigUI : MonoBehaviour
         }
 
         // Atajo directo para iniciar partida (Espacio / Intro del teclado numérico / Start de mando)
-        if (!isEditingName && !isConfirmModalOpen && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.JoystickButton7)))
+        if (!isConfirmModalOpen && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.JoystickButton7)))
         {
             StartGame();
             return;
@@ -934,23 +928,21 @@ public class CoopMatchConfigUI : MonoBehaviour
                         return;
                     }
                 }
-                else if (selectedRowIdx == 1) // Nombre
+                else if (CoopGameConfig.IsRemoteSlot(selectedCardIdx)) // Jugador online: nombre y skin los decide él
+                {
+                    if (selectedRowIdx == 2) // el anfitrión decide el color
+                    {
+                        if (left) CycleColor(selectedCardIdx, -1);
+                        else if (right || enter) CycleColor(selectedCardIdx, 1);
+                    }
+                }
+                else if (selectedRowIdx >= 1 && selectedRowIdx <= 3) // Nombre / Color / Aspecto (+ control) de un jugador local
                 {
                     if (enter)
                     {
-                        StartEditingName(selectedCardIdx);
+                        OpenPlayerCustomization(selectedCardIdx);
                         return;
                     }
-                }
-                else if (selectedRowIdx == 2) // Color
-                {
-                    if (left) CycleColor(selectedCardIdx, -1);
-                    else if (right || enter) CycleColor(selectedCardIdx, 1);
-                }
-                else if (selectedRowIdx == 3) // Skin
-                {
-                    if (left) CycleSkin(selectedCardIdx, -1);
-                    else if (right || enter) CycleSkin(selectedCardIdx, 1);
                 }
                 else if (selectedRowIdx == 4) // Botón Eliminar Jugador
                 {
@@ -1181,76 +1173,28 @@ public class CoopMatchConfigUI : MonoBehaviour
         confirmModalNoText.color = confirmButtonIndex == 1 ? Color.yellow : Color.white;
     }
 
-    private void StartEditingName(int playerIdx)
+    /// <summary>Opens the shared per-player page for a local player's card; values are stored only when confirmed.</summary>
+    private void OpenPlayerCustomization(int playerIdx)
     {
-        if (CoopGameConfig.IsRemoteSlot(playerIdx)) return;   // lo decide el jugador online
-        isEditingName = true;
-        nameBuffer = CoopGameConfig.Slots[playerIdx].Name;
+        if (CoopGameConfig.IsRemoteSlot(playerIdx)) return;
         Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ButtonPress");
-        UpdateDisplay();
+        if (mainPanelObj != null) mainPanelObj.SetActive(false);
+        bool opened = CoopLocalSlotCustomizer.Open(customizeScreen, CoopCustomizeMode.HostMatchConfig, new[] { playerIdx },
+            CoopGameConfig.PlayerCount, 0, OnCustomizeClosed, OnCustomizeClosed);
+        if (!opened) OnCustomizeClosed();
     }
 
-    private void HandleNameTyping()
+    private void OnCustomizeClosed()
     {
-        foreach (char c in Input.inputString)
-        {
-            if (c == '\b')
-            {
-                if (nameBuffer.Length > 0)
-                {
-                    nameBuffer = nameBuffer.Substring(0, nameBuffer.Length - 1);
-                    UpdateDisplay();
-                }
-            }
-            else if (c == '\n' || c == '\r')
-            {
-                if (!string.IsNullOrEmpty(nameBuffer))
-                {
-                    CoopGameConfig.Slots[selectedCardIdx].Name = nameBuffer;
-                }
-                isEditingName = false;
-                Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-                UpdateDisplay();
-                return;
-            }
-            else if (!char.IsControl(c) && nameBuffer.Length < 16)
-            {
-                nameBuffer += c;
-                UpdateDisplay();
-            }
-        }
-
-        if (Input.GetKeyDown(KeyCode.Escape))
-        {
-            isEditingName = false;
-            Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-            UpdateDisplay();
-        }
+        if (mainPanelObj != null) mainPanelObj.SetActive(true);
+        inputCooldown = 0.25f;
+        UpdateDisplay();
     }
 
     private void CycleColor(int playerIdx, int dir)
     {
         var slot = CoopGameConfig.Slots[playerIdx];
         slot.ColorIndex = (slot.ColorIndex + dir + CoopGameConfig.Palette.Length) % CoopGameConfig.Palette.Length;
-        Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-        UpdateDisplay();
-    }
-
-    private void CycleSkin(int playerIdx, int dir)
-    {
-        if (CoopGameConfig.IsRemoteSlot(playerIdx)) return;   // lo decide el jugador online
-        var skins = CoopGameConfig.AvailableSkins;
-        int curIdx = 0;
-        for (int i = 0; i < skins.Length; i++)
-        {
-            if (skins[i].Id == CoopGameConfig.Slots[playerIdx].SkinId)
-            {
-                curIdx = i;
-                break;
-            }
-        }
-        curIdx = (curIdx + dir + skins.Length) % skins.Length;
-        CoopGameConfig.Slots[playerIdx].SkinId = skins[curIdx].Id;
         Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
         UpdateDisplay();
     }
@@ -1303,6 +1247,13 @@ public class CoopMatchConfigUI : MonoBehaviour
         onPlayCallback?.Invoke();
     }
 
+    /// <summary>Last online guest remembered for slot <paramref name="i"/> in the active save, or null if none.</summary>
+    private static PlayerCoopData LastOnlineRecord(int i)
+    {
+        PlayerCoopData p = CoopSaveManager.CurrentSave.GetPlayer(i);
+        return p != null && p.HasLastOnline ? p : null;
+    }
+
     private void UpdateDisplay()
     {
         UpdateRoomCodeDisplay();
@@ -1344,13 +1295,17 @@ public class CoopMatchConfigUI : MonoBehaviour
                     card.modeValueText.color = isOnline ? new Color(0f, 0.95f, 1f, 1f) : new Color(0.40f, 0.90f, 0.50f, 1f);
                 }
 
+                // Online card without a connected guest: show the last online player that used this slot (remembered by the host).
+                PlayerCoopData lastOnline = (CoopGameConfig.IsRemoteSlot(i) && !CoopGameConfig.IsConnectedRemoteSlot(i)) ? LastOnlineRecord(i) : null;
+
                 // Fila 1: Nombre
                 bool isSelRow1 = (isCardSelected && selectedRowIdx == 1);
-                if (isEditingName && selectedCardIdx == i)
+                if (lastOnline != null)
                 {
-                    string cur = cursorVisible ? "_" : " ";
-                    card.nameValueText.text = $"[ {nameBuffer}{cur} ]";
-                    card.nameValueText.color = Color.yellow;
+                    var guestPal = CoopGameConfig.Palette[Mathf.Clamp(lastOnline.LastOnlineColorIndex, 0, CoopGameConfig.Palette.Length - 1)];
+                    string guestName = string.IsNullOrEmpty(lastOnline.LastOnlineName) ? $"P{i + 1}" : lastOnline.LastOnlineName;
+                    card.nameValueText.text = guestName + "  (último online)";
+                    card.nameValueText.color = guestPal.Color;
                 }
                 else
                 {
@@ -1360,13 +1315,14 @@ public class CoopMatchConfigUI : MonoBehaviour
 
                 // Fila 2: Color
                 bool isSelRow2 = (isCardSelected && selectedRowIdx == 2);
-                card.colorValueText.text = isSelRow2 ? $"◄ {pal.Name} ►" : pal.Name;
+                card.colorValueText.text = isSelRow2 ? (CoopGameConfig.IsRemoteSlot(i) ? $"◄ {pal.Name} ►" : $"[ {pal.Name} ]") : pal.Name;
                 card.colorValueText.color = pal.Color;
 
                 // Fila 3: Skin
                 bool isSelRow3 = (isCardSelected && selectedRowIdx == 3);
-                string skinName = GetSkinDisplayName(slot.SkinId);
-                card.skinValueText.text = CoopGameConfig.IsRemoteSlot(i) ? skinName + "  (online)" : (isSelRow3 ? $"◄ {skinName} ►" : skinName);
+                string skinName = GetSkinDisplayName(lastOnline != null ? lastOnline.LastOnlineSkinId : slot.SkinId);
+                if (lastOnline != null) card.skinValueText.text = skinName + "  (último online)";
+                else card.skinValueText.text = CoopGameConfig.IsRemoteSlot(i) ? skinName + "  (online)" : (isSelRow3 ? $"[ {skinName} ]" : skinName);
                 card.skinValueText.color = isSelRow3 ? Color.yellow : Color.white;
 
                 // Fila 4: Botón Eliminar

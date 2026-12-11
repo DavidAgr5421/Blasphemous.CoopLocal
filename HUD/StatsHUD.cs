@@ -59,17 +59,33 @@ internal static class PlayerFlask_RefreshFlask_P2_Patch
     private static readonly FieldInfo CurrentFlaskIsFervourField = Reflect.Field(typeof(PlayerFlask), "currentFlaskIsFervour");
     private static readonly FieldInfo SwordHeart06Field = Reflect.Field(typeof(PlayerFlask), "swordHeart06");
 
+    private static bool _fallbackLogged;
+
+    // Any failure here hands the frame back to vanilla RefreshFlask instead of throwing into Unity's Start/Update.
     private static bool Prefix(PlayerFlask __instance)
     {
+        try
+        {
+            return PrefixCore(__instance);
+        }
+        catch (Exception e)
+        {
+            if (!_fallbackLogged)
+            {
+                _fallbackLogged = true;
+                Blasphemous.ModdingAPI.ModLog.Error($"[FlaskHUD] P2 flask refresh failed, falling back to vanilla: {e}", Main.CoopLocal);
+            }
+            return true;
+        }
+    }
+
+    private static bool PrefixCore(PlayerFlask __instance)
+    {
         int slot = CoopFervourBars.GetSlotForFlaskInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return true;
         }
-        Penitent p2 = CoopPlayerRegistry.GetPenitent(slot);
-        if (p2 == null || p2.Stats == null || p2.Stats.Flask == null) { return false; }
-        //
-        //
 
         List<Image> flasks = (List<Image>)FlasksField.GetValue(__instance);
         List<Sprite> flasksFull = (List<Sprite>)FlasksFullField.GetValue(__instance);
@@ -80,55 +96,86 @@ internal static class PlayerFlask_RefreshFlask_P2_Patch
             return false;
         }
 
-        Framework.FrameworkCore.Attributes.Flask flask = p2.Stats.Flask;
-        int level = (int)(p2.Stats.FlaskHealth.PermanetBonus / p2.Stats.FlaskHealthUpgrade);
-        if (level > flasksEmpty.Count)
+        float flaskCurrent;
+        float flaskFinal;
+        int level;
+        if (RemoteHudSource.UsesHostVitals)
         {
-            level = flasksEmpty.Count;
-        }
-
-        Framework.Inventory.Sword swordHeart06 = (Framework.Inventory.Sword)SwordHeart06Field.GetValue(__instance);
-        if (swordHeart06 == null)
-        {
-            swordHeart06 = Core.InventoryManager.GetSword("HE06");
-            SwordHeart06Field.SetValue(__instance, swordHeart06);
-        }
-
-        // El corazón HE06 solo anula las pociones de QUIEN lo tiene equipado (Sword.IsEquiped es el estado de P1, no de este jugador).
-        if (SwordHeartOwner.HasByIndex(slot, SwordHeartOwner.HeartNoFlasks))
-        {
-            for (int i = 0; i < flasks.Count; i++)
+            // Online client: the host syncs the potions in use only. Max count and potion level are kept from what this clone showed last.
+            if (!MultiPlayer.ClientVitals.TryGet(slot, out MultiPlayer.ClientVitals.Entry entry))
             {
-                flasks[i].gameObject.SetActive(false);
+                return false;
             }
-            flask.Current = 0f;
-            return false;
+            flaskCurrent = entry.Flasks;
+            flaskFinal = Mathf.Max(flaskCurrent, (float)CurrentFlaskNumberField.GetValue(__instance));
+            level = (int)(float)CurrentFlaskLevelField.GetValue(__instance);
         }
+        else
+        {
+            Penitent p2 = CoopPlayerRegistry.GetPenitent(slot);
+            if (p2 == null || p2.Stats == null || p2.Stats.Flask == null) { return false; }
+            Framework.FrameworkCore.Attributes.Flask flask = p2.Stats.Flask;
+
+            Framework.Inventory.Sword swordHeart06 = (Framework.Inventory.Sword)SwordHeart06Field.GetValue(__instance);
+            if (swordHeart06 == null)
+            {
+                swordHeart06 = Core.InventoryManager.GetSword("HE06");
+                SwordHeart06Field.SetValue(__instance, swordHeart06);
+            }
+
+            // El corazón HE06 solo anula las pociones de QUIEN lo tiene equipado (Sword.IsEquiped es el estado de P1, no de este jugador).
+            if (SwordHeartOwner.HasByIndex(slot, SwordHeartOwner.HeartNoFlasks))
+            {
+                for (int i = 0; i < flasks.Count; i++)
+                {
+                    flasks[i].gameObject.SetActive(false);
+                }
+                flask.Current = 0f;
+                return false;
+            }
+
+            flaskCurrent = flask.Current;
+            flaskFinal = flask.Final;
+            level = (int)(p2.Stats.FlaskHealth.PermanetBonus / p2.Stats.FlaskHealthUpgrade);
+        }
+
+        // Sprite lists are indexed by level, so clamp to the shortest one (Count - 1); the old clamp to Count was off by one.
+        int maxLevel = Math.Min(flasksEmpty.Count, Math.Min(flasksFull.Count, flasksFullFervour.Count)) - 1;
+        if (maxLevel < 0)
+        {
+            return true;
+        }
+        if (level > maxLevel) level = maxLevel;
+        if (level < 0) level = 0;
+
+        // The HUD only has flasks.Count image slots; never let the synced/remote counts exceed them.
+        flaskCurrent = Mathf.Clamp(flaskCurrent, 0f, (float)flasks.Count);
+        flaskFinal = Mathf.Clamp(flaskFinal, 0f, (float)flasks.Count);
 
         float currentFlaskNumber = (float)CurrentFlaskNumberField.GetValue(__instance);
         float currentFlaskFull = (float)CurrentFlaskFullField.GetValue(__instance);
         float currentFlaskLevel = (float)CurrentFlaskLevelField.GetValue(__instance);
         bool currentFlaskIsFervour = (bool)CurrentFlaskIsFervourField.GetValue(__instance);
 
-        if (currentFlaskNumber == flask.Final && currentFlaskFull == flask.Current && currentFlaskLevel == (float)level
+        if (currentFlaskNumber == flaskFinal && currentFlaskFull == flaskCurrent && currentFlaskLevel == (float)level
             && flasks[0].gameObject.activeInHierarchy && currentFlaskIsFervour == Core.PenitenceManager.UseFervourFlasks)
         {
             return false;
         }
 
         CurrentFlaskIsFervourField.SetValue(__instance, Core.PenitenceManager.UseFervourFlasks);
-        CurrentFlaskNumberField.SetValue(__instance, flask.Final);
-        CurrentFlaskFullField.SetValue(__instance, flask.Current);
+        CurrentFlaskNumberField.SetValue(__instance, flaskFinal);
+        CurrentFlaskFullField.SetValue(__instance, flaskCurrent);
         CurrentFlaskLevelField.SetValue(__instance, (float)level);
 
         for (int j = 0; j < flasks.Count; j++)
         {
-            if ((float)j < flask.Current)
+            if ((float)j < flaskCurrent)
             {
                 flasks[j].sprite = Core.PenitenceManager.UseFervourFlasks ? flasksFullFervour[level] : flasksFull[level];
                 flasks[j].gameObject.SetActive(true);
             }
-            else if ((float)j < flask.Final)
+            else if ((float)j < flaskFinal)
             {
                 flasks[j].sprite = flasksEmpty[level];
                 flasks[j].gameObject.SetActive(true);
@@ -334,6 +381,18 @@ internal static class Player2PurgePoints
     private static GameObject iconRoot;
     private static Text label;
 
+    // Player whose tears this widget shows. P2 on the host; on the online client the remote player placed here.
+    internal static int DataSlot = 1;
+
+    internal static void DestroyWidgets()
+    {
+        if (textRoot != null) UnityEngine.Object.Destroy(textRoot);
+        if (iconRoot != null) UnityEngine.Object.Destroy(iconRoot);
+        textRoot = null;
+        iconRoot = null;
+        label = null;
+    }
+
     internal static RectTransform CloneRect => textRoot != null ? textRoot.GetComponent<RectTransform>() : null;
     internal static RectTransform IconRect => iconRoot != null ? iconRoot.GetComponent<RectTransform>() : null;
 
@@ -482,6 +541,15 @@ internal static class Player2PurgePoints
     {
         if (label == null)
         {
+            return;
+        }
+        if (RemoteHudSource.UsesHostVitals)
+        {
+            // Online client: the tears of the remote player this widget belongs to (DataSlot), as the host reported them.
+            if (MultiPlayer.ClientVitals.TryGet(DataSlot, out MultiPlayer.ClientVitals.Entry entry))
+            {
+                label.text = entry.Purge.ToString();
+            }
             return;
         }
         Penitent p2 = CoopLocal.Player2;

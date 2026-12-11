@@ -42,7 +42,7 @@ internal static class CoopClientInteractPrompts
 
         try
         {
-            int sceneHandle = SceneManager.GetActiveScene().handle;
+            int sceneHandle = SceneManager.GetActiveScene().GetHashCode();
             if (sceneHandle != cachedScene || Time.unscaledTime >= nextScan)
             {
                 if (sceneHandle != cachedScene) shown.Clear();
@@ -179,7 +179,7 @@ internal static class CoopClientPrieKneel
 
         clone = go;
         cloneKey = key;
-        cloneScene = SceneManager.GetActiveScene().handle;
+        cloneScene = SceneManager.GetActiveScene().GetHashCode();
         CoopClientWorldSync.Instance?.SetKneelHidden(KneelSlot, true);
         return true;
     }
@@ -197,7 +197,7 @@ internal static class CoopClientPrieKneel
     internal static void Tick()
     {
         if (cloneKey == null) return;
-        if (clone == null || SceneManager.GetActiveScene().handle != cloneScene || Time.unscaledTime - lastPacket > TimeoutSeconds)
+        if (clone == null || SceneManager.GetActiveScene().GetHashCode() != cloneScene || Time.unscaledTime - lastPacket > TimeoutSeconds)
             End();
     }
 }

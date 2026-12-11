@@ -36,6 +36,21 @@ using UnityEngine.UI;
 
 namespace Blasphemous.CoopLocal;
 
+/// <summary>
+/// Drops the "Firethrower: " debug spam from UnityEngine.Debug.Log(object). Only plain string messages that start
+/// with that exact prefix are skipped; everything else is logged as before.
+/// </summary>
+[HarmonyPatch(typeof(UnityEngine.Debug), nameof(UnityEngine.Debug.Log), new[] { typeof(object) })]
+internal static class Debug_Log_FirethrowerSpam_Patch
+{
+    private const string SpamPrefix = "Firethrower: ";
+
+    private static bool Prefix(object message)
+    {
+        return !(message is string s) || !s.StartsWith(SpamPrefix, StringComparison.Ordinal);
+    }
+}
+
 // Log del mod (debug_log.txt en LocalLow/.../CoopLocalMod). Las líneas se encolan en memoria y un hilo de fondo las vuelca por
 // lotes (ver BufferedLogWriter): llamar a Log() cuesta una concatenación y un lock, no una escritura a disco. Hasta ~250 ms
 // de líneas pueden perderse si el proceso muere de golpe; Flush() las fuerza (se llama al descargar el mod y al salir).

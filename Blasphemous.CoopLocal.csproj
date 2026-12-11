@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net35</TargetFramework>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Blasphemous</GameDir>
     <!-- El proyecto de pruebas (net8) vive en Tests/: que el proyecto del mod no tome nada de esa carpeta. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests/**</DefaultItemExcludes>
     <LangVersion>latest</LangVersion>
@@ -11,7 +12,7 @@
     <Authors>CannedCliche</Authors>
     <Company>CannedCliche</Company>
     <Description>A mod for Blasphemous 1</Description>
-    <Version>1.0.2</Version>
+    <Version>1.0.0</Version>
 
     <TargetName>CoopLocal</TargetName>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
@@ -29,11 +30,11 @@
          source, so NuGet can never resolve it as a PackageReference. Reference the DLL
          directly instead - it's the exact file installed in Modding/plugins. -->
     <Reference Include="ModdingAPI">
-      <HintPath>C:\Program Files (x86)\Steam\steamapps\common\Blasphemous\Modding\plugins\ModdingAPI.dll</HintPath>
+      <HintPath>$(GameDir)/Modding\plugins\ModdingAPI.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Newtonsoft.Json">
-      <HintPath>C:\Program Files (x86)\Steam\steamapps\common\Blasphemous\Blasphemous_Data\Managed\Newtonsoft.Json.dll</HintPath>
+      <HintPath>$(GameDir)/Blasphemous_Data\Managed\Newtonsoft.Json.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
@@ -59,7 +60,7 @@
 
     <!-- Get export directories -->
     <PropertyGroup>
-      <DevFolder>C:\Program Files (x86)\Steam\steamapps\common\Blasphemous\Modding\</DevFolder>
+      <DevFolder>$(GameDir)/Modding\</DevFolder>
       <PublishFolder>$(SolutionDir)\publish\$(TargetName)</PublishFolder>
     </PropertyGroup>
 

@@ -182,7 +182,7 @@ internal static class AnimatorInyector_Crouch_LadderGuard_Patch
         {
             return;
         }
-        if (input == null)
+        if (input == null || MultiPlayer.CoopClientMovement.HostSkipsMovementFixup(penitent))
         {
             return;
         }
@@ -264,6 +264,11 @@ internal static class GrabLadder_OnUpdate_P2_Patch
         if (____penitent == null || !CoopLocal.IsGuestPlayer(____penitent, out int slot))
         {
             return true;
+        }
+        // Client-owned guest: ladder grab / climb / descend are the client's simulation; skip the workaround and vanilla.
+        if (MultiPlayer.CoopClientMovement.HostSkipsMovementFixup(____penitent))
+        {
+            return false;
         }
         Penitent penitent = ____penitent;
 
@@ -373,6 +378,7 @@ internal static class PlatformCharacterController_DoClimbing_P2_AirGrab_Patch
             // P1 (or anything else driven by this component) - untouched vanilla behavior.
             return player.GetAxisRaw(axisName);
         }
+        if (MultiPlayer.CoopClientMovement.HostSkipsMovementFixup(owner)) return 0f; // client-owned guest: neutral, no P1/host input
 
         float axis = 0f;
         if (self.GetActionState(eControllerActions.Up))

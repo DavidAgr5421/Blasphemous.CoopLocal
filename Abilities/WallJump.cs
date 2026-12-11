@@ -172,6 +172,13 @@ internal static class WallJump_OnUpdate_P2_Patch
             return true;
         }
 
+        // Client-owned guest: wall stick / climb / unhang belong to the client's simulation. Skip the whole workaround
+        // (vanilla is skipped for every guest here anyway, so nothing else changes).
+        if (MultiPlayer.CoopClientMovement.HostSkipsMovementFixup(owner))
+        {
+            return false;
+        }
+
         int gs = Mathf.Clamp(guestSlot, 0, 3);
         PlatformCharacterController controller = __instance.CharacterController;
         bool stickToWall = (bool)StickToWallField.GetValue(__instance);

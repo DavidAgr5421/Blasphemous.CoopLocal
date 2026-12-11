@@ -229,7 +229,7 @@ internal static class CoopPurgeHUD
             {
                 if (CoopGameConfig.Slots[i].IsActiveInGame)
                 {
-                    EnsureSlotCreated(i, canvas.transform, layoutCfg);
+                    EnsureSlotCreated(i, CoopHealthBars.PlacementIndexFor(i), canvas.transform, layoutCfg);
                 }
                 else
                 {
@@ -253,7 +253,30 @@ internal static class CoopPurgeHUD
         }
     }
 
-    private static void EnsureSlotCreated(int slotIndex, Transform parent, CoopHudLayoutConfig layoutCfg)
+    /// <summary>Online client: tears widget of a remote player (data slot), placed where its placement index puts it.</summary>
+    internal static void EnsureClientSlot(int dataSlot, int placement)
+    {
+        if (dataSlot < 0 || dataSlot >= slots.Length) return;
+        Canvas canvas = null;
+        PlayerHealth originalHealth = CoopHealthBars.OriginalHealth;
+        if (originalHealth != null)
+        {
+            canvas = originalHealth.GetComponentInParent<Canvas>();
+            while (canvas != null && canvas.transform.parent != null)
+            {
+                Canvas parentCanvas = canvas.transform.parent.GetComponentInParent<Canvas>();
+                if (parentCanvas == null) break;
+                canvas = parentCanvas;
+            }
+        }
+        if (canvas == null) canvas = UnityEngine.Object.FindObjectOfType<Canvas>();
+        if (canvas == null) return;
+
+        CacheResources();
+        EnsureSlotCreated(dataSlot, placement, canvas.transform, HudLayoutConfig.Current);
+    }
+
+    private static void EnsureSlotCreated(int slotIndex, int placement, Transform parent, CoopHudLayoutConfig layoutCfg)
     {
         PurgeSlotWidget slot = slots[slotIndex];
         if (slot.Root != null)
@@ -273,11 +296,11 @@ internal static class CoopPurgeHUD
         RectTransform rootRect = root.AddComponent<RectTransform>();
         slot.RootRect = rootRect;
 
-        bool isLeft = (slotIndex == 0 || slotIndex == 2); // P1 y P3: lado izquierdo
+        bool isLeft = (placement == 0 || placement == 2); // P1 y P3: lado izquierdo
         HudElementPosition posCfg;
-        if (slotIndex == 0) posCfg = layoutCfg.p1_coins;
-        else if (slotIndex == 1) posCfg = layoutCfg.p2_coins;
-        else if (slotIndex == 2) posCfg = layoutCfg.p3_coins;
+        if (placement == 0) posCfg = layoutCfg.p1_coins;
+        else if (placement == 1) posCfg = layoutCfg.p2_coins;
+        else if (placement == 2) posCfg = layoutCfg.p3_coins;
         else posCfg = layoutCfg.p4_coins;
 
         slot.Scale = posCfg.scale;
@@ -438,6 +461,21 @@ internal static class CoopPurgeHUD
         int connectedCount = CoopGameConfig.GetActiveConnectedPlayerCount();
         if (!CoopGameConfig.IsHudLayout3Plus)
         {
+            return;
+        }
+
+        if (RemoteHudSource.UsesHostVitals)
+        {
+            // Online client: every widget shows the tears the host reported for its data slot.
+            for (int i = 0; i < slots.Length; i++)
+            {
+                PurgeSlotWidget clientSlot = slots[i];
+                if (clientSlot == null || clientSlot.Label == null) continue;
+                if (MultiPlayer.ClientVitals.TryGet(i, out MultiPlayer.ClientVitals.Entry entry))
+                {
+                    clientSlot.Label.text = entry.Purge.ToString();
+                }
+            }
             return;
         }
 

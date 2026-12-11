@@ -22,6 +22,22 @@ internal static class PuppetBehaviourGate
     private static readonly string[] MachineNames = { "OnStateMachineEnter", "OnStateMachineExit" };
     private static bool _logged;
 
+    // Customization-screen preview animators are not puppets, but they run the same controller and must be gated too.
+    // Kept separate from the puppet set so ClearPuppets never drops them.
+    private static readonly HashSet<int> previewAnimatorIds = new HashSet<int>();
+
+    internal static void RegisterPreviewAnimator(Animator a)
+    {
+        if (a != null) previewAnimatorIds.Add(a.GetInstanceID());
+    }
+
+    internal static void UnregisterPreviewAnimator(Animator a)
+    {
+        if (a != null) previewAnimatorIds.Remove(a.GetInstanceID());
+    }
+
+    internal static bool IsPreviewAnimator(Animator a) => a != null && previewAnimatorIds.Contains(a.GetInstanceID());
+
     private static IEnumerable<MethodBase> TargetMethods()
     {
         int count = 0;
@@ -45,14 +61,15 @@ internal static class PuppetBehaviourGate
         if (!_logged)
         {
             _logged = true;
-            Blasphemous.ModdingAPI.ModLog.Info($"[PuppetGate] {count} vanilla Player behaviour methods gated for client puppets", Main.CoopLocal);
+            try { if (Main.CoopLocal != null) Blasphemous.ModdingAPI.ModLog.Info($"[PuppetGate] {count} vanilla Player behaviour methods gated for client puppets", Main.CoopLocal); } catch (Exception) { }
         }
     }
 
     [HarmonyPriority(Priority.First)]
     private static bool Prefix(object[] __args)
     {
-        return !(__args != null && __args.Length > 0 && __args[0] is Animator a && CoopClientWorldSync.IsPuppetAnimator(a));
+        return !(__args != null && __args.Length > 0 && __args[0] is Animator a
+            && (CoopClientWorldSync.IsPuppetAnimator(a) || IsPreviewAnimator(a)));
     }
 
     /// <summary>Diagnostic: behaviours on a puppet animator that the namespace filter does not cover.</summary>

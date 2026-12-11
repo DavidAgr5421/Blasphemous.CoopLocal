@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -32,6 +32,12 @@ internal static class CoopSettings
     private static bool autoUpdate = true;
     /// <summary>Comprobar al abrir el juego si hay una versión nueva (y ofrecer actualizar).</summary>
     internal static bool AutoUpdate { get { EnsureLoaded(); return autoUpdate; } }
+    private static bool clientSideMovement = true;
+    /// <summary>Online client owns the position of its main player (instant local movement; the host follows it). Sent in the handshake.</summary>
+    internal static bool ClientSideMovement { get { EnsureLoaded(); return clientSideMovement; } }
+    private static bool copyHostProgressionOnJoin = true;
+    /// <summary>On a fresh online join, copy the host's skills, items, equipment and permanent stats to the guest (once per join).</summary>
+    internal static bool CopyHostProgressionOnJoin { get { EnsureLoaded(); return copyHostProgressionOnJoin; } }
     private static bool loaded;
 
     internal static void EnsureLoaded()
@@ -49,7 +55,7 @@ internal static class CoopSettings
         }
         catch (Exception e) { Log("Error leyendo " + FileName + ": " + e.Message); }
         Log("Debug=" + DebugMode + " UiEditors=" + UiEditors
-            + " CameraChanger=" + CameraChanger + " AdminTools=" + AdminTools);
+            + " CameraChanger=" + CameraChanger + " AdminTools=" + AdminTools + " ClientSideMovement=" + clientSideMovement);
     }
 
     // Los getters pueden usarse antes de Awake: aseguran la carga.
@@ -123,6 +129,16 @@ internal static class CoopSettings
             "# --- ACTUALIZACIONES ---------------------------------------------",
             "# Al abrir el juego comprueba si hay una version nueva y te pregunta si quieres instalarla",
             "AutoUpdate = true",
+            "",
+            "# --- MOVIMIENTO DEL CLIENTE ONLINE -------------------------------",
+            "# El cliente online mueve su personaje principal localmente (respuesta instantanea) y el anfitrion",
+            "# lo sigue. Si el anfitrion o el cliente lo desactivan, todo vuelve al comportamiento anterior",
+            "ClientSideMovement = true",
+            "",
+            "# --- PROGRESION DEL ANFITRION ------------------------------------",
+            "# Al unirse un invitado online por primera vez, copia sus habilidades, objetos, equipo y estadisticas",
+            "# permanentes desde el anfitrion. Solo ocurre en la primera entrada de cada union",
+            "CopyHostProgressionOnJoin = true",
             ""
         });
     }
@@ -146,6 +162,8 @@ internal static class CoopSettings
             else if (key.Equals("CameraChanger", StringComparison.OrdinalIgnoreCase)) cameraChanger = b;
             else if (key.Equals("AdminTools", StringComparison.OrdinalIgnoreCase)) adminTools = b;
             else if (key.Equals("AutoUpdate", StringComparison.OrdinalIgnoreCase)) autoUpdate = b;
+            else if (key.Equals("ClientSideMovement", StringComparison.OrdinalIgnoreCase)) clientSideMovement = b;
+            else if (key.Equals("CopyHostProgressionOnJoin", StringComparison.OrdinalIgnoreCase)) copyHostProgressionOnJoin = b;
         }
     }
 

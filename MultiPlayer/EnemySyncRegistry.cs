@@ -24,6 +24,17 @@ internal static class EnemySyncRegistry
         public uint NetId;
         public Enemy Enemy;
         public EnemySpawnPoint SpawnPoint;
+        /// <summary>Enemy-scaling clone (CoopEnemyScaling): no spawn point, id derived from (OrigNetId, CloneIndex).</summary>
+        public bool IsClone;
+        public uint OrigNetId;
+        public int CloneIndex;
+        /// <summary>Placed directly in the scene (no spawn point): id from EnemyNetIds.AssignScenePlacedNetIds.</summary>
+        public bool IsScenePlaced;
+        /// <summary>Created at runtime on the host (minion / summon): host-assigned id in the dynamic range.</summary>
+        public bool IsDynamic;
+        public string PrefabKey;
+        public uint OwnerNetId;
+        public bool IsBoss;
     }
 
     private static readonly Dictionary<uint, Entry> ById = new Dictionary<uint, Entry>();
@@ -31,6 +42,11 @@ internal static class EnemySyncRegistry
     private static readonly Dictionary<uint, int> OrdinalCounters = new Dictionary<uint, int>();
     private static string _sceneName = "";
     private static bool _loggedThisScene;
+
+    // Deterministic spawn point -> net id table for the current scene (host and client compute the same ids).
+    private static readonly Dictionary<EnemySpawnPoint, uint> SpawnTable = new Dictionary<EnemySpawnPoint, uint>();
+    private static readonly Dictionary<uint, EnemySpawnPoint> SpawnById = new Dictionary<uint, EnemySpawnPoint>();
+    private static string _spawnTableScene;
 
     public static string SceneName => _sceneName;
 
@@ -46,7 +62,7 @@ internal static class EnemySyncRegistry
 
     public static ushort SceneHash16(string sceneName)
     {
-        uint h = Fnv1a(0x811C9DC5u, sceneName ?? "");
+        uint h = EnemyNetIds.Fnv1a(EnemyNetIds.FnvOffset, sceneName ?? "");
         return (ushort)((h >> 16) ^ (h & 0xFFFF));
     }
 
@@ -83,31 +99,109 @@ internal static class EnemySyncRegistry
 
     internal static void Clear()
     {
+        _scenePlacedScene = null;
+        _scenePlacedCount = 0;
         ById.Clear();
         BySpawn.Clear();
         OrdinalCounters.Clear();
+        SpawnTable.Clear();
+        SpawnById.Clear();
+        _spawnTableScene = null;
         _loggedThisScene = false;
         _sceneName = "";
     }
 
-    private static uint Fnv1a(uint hash, string s)
+    private static string NamePath(Transform t)
     {
-        for (int i = 0; i < s.Length; i++)
-        {
-            hash ^= s[i];
-            hash *= 16777619u;
-        }
-        return hash;
+        var parts = new List<string>();
+        for (; t != null; t = t.parent) parts.Add(t.name ?? "");
+        parts.Reverse();
+        return string.Join("/", parts.ToArray());
     }
 
-    private static uint Fnv1aInt(uint hash, int v)
+    private static string SiblingPath(Transform t)
     {
-        for (int i = 0; i < 4; i++)
+        var parts = new List<string>();
+        for (; t != null; t = t.parent) parts.Add(t.GetSiblingIndex().ToString());
+        parts.Reverse();
+        return string.Join("/", parts.ToArray());
+    }
+
+    /// <summary>
+    /// (Re)builds the deterministic spawn point -> net id table for the scene from every EnemySpawnPoint present in
+    /// loaded scenes (active or not). Ties at the same rounded position are ordered by hierarchy path, not by
+    /// registration order, so host and client agree (see EnemyNetIds.AssignSpawnNetIds).
+    /// </summary>
+    private static void BuildSpawnTable(string scene)
+    {
+        SpawnTable.Clear();
+        SpawnById.Clear();
+        _spawnTableScene = scene;
+        try
         {
-            hash ^= (uint)((v >> (i * 8)) & 0xFF);
-            hash *= 16777619u;
+            var points = new List<EnemySpawnPoint>();
+            var keys = new List<EnemySpawnKey>();
+            foreach (EnemySpawnPoint sp in Resources.FindObjectsOfTypeAll<EnemySpawnPoint>())
+            {
+                if (sp == null || sp.hideFlags != HideFlags.None) continue;
+                if (!sp.gameObject.scene.IsValid()) continue; // prefab / asset
+                Vector3 p = sp.transform.position;
+                points.Add(sp);
+                keys.Add(new EnemySpawnKey
+                {
+                    Scene = scene,
+                    XCenti = Mathf.RoundToInt(p.x * 100f),
+                    YCenti = Mathf.RoundToInt(p.y * 100f),
+                    NamePath = NamePath(sp.transform),
+                    SiblingPath = SiblingPath(sp.transform)
+                });
+            }
+            uint[] ids = EnemyNetIds.AssignSpawnNetIds(keys);
+            for (int i = 0; i < points.Count; i++)
+            {
+                SpawnTable[points[i]] = ids[i];
+                SpawnById[ids[i]] = points[i];
+            }
         }
-        return hash;
+        catch (Exception ex)
+        {
+            if (Main.CoopLocal != null)
+                Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] spawn table build failed: {ex.Message}", Main.CoopLocal);
+        }
+    }
+
+    private static void EnsureSpawnTable(string scene)
+    {
+        if (_spawnTableScene != scene) BuildSpawnTable(scene);
+    }
+
+    /// <summary>Client: spawn point that owns netId in the current scene (for host-only ids), if any.</summary>
+    internal static bool TryGetSpawnPointForId(uint netId, out EnemySpawnPoint spawn)
+    {
+        string scene = GetCurrentSceneName();
+        EnsureSpawnTable(scene);
+        if (SpawnById.TryGetValue(netId, out spawn) && spawn != null) return true;
+        // Spawn points may have been loaded after the table was built: rebuild once and retry.
+        BuildSpawnTable(scene);
+        return SpawnById.TryGetValue(netId, out spawn) && spawn != null;
+    }
+
+    /// <summary>Called on level load (host and client) so the table reflects the fully loaded scene.</summary>
+    internal static void RebuildSpawnTable() => BuildSpawnTable(GetCurrentSceneName());
+
+    private static void ResetForScene(string scene)
+    {
+        if (ById.Count > 0 && Main.CoopLocal != null)
+        {
+            Blasphemous.ModdingAPI.ModLog.Warn(
+                $"[EnemySync] level name changed '{_sceneName}' -> '{scene}' without OnBeforeLevelLoad: dropping {ById.Count} registered enemies",
+                Main.CoopLocal);
+        }
+        ById.Clear();
+        BySpawn.Clear();
+        OrdinalCounters.Clear();
+        _loggedThisScene = false;
+        _sceneName = scene;
     }
 
     internal static uint Register(EnemySpawnPoint spawn, Enemy enemy)
@@ -115,28 +209,181 @@ internal static class EnemySyncRegistry
         if (BySpawn.TryGetValue(spawn, out uint existing)) return existing;
 
         string scene = GetCurrentSceneName();
-        if (_sceneName != scene)
+        if (_sceneName != scene) ResetForScene(scene); // first registration of this scene
+
+        EnsureSpawnTable(scene);
+        if (!SpawnTable.TryGetValue(spawn, out uint netId))
         {
-            // First registration of this scene (or level name changed without an OnBeforeLevelLoad).
-            ById.Clear();
-            BySpawn.Clear();
-            OrdinalCounters.Clear();
-            _loggedThisScene = false;
-            _sceneName = scene;
+            BuildSpawnTable(scene); // spawn point appeared after the table was built
+            SpawnTable.TryGetValue(spawn, out netId);
         }
 
-        Vector3 p = spawn.transform.position;
-        uint h = Fnv1a(0x811C9DC5u, scene);
-        h = Fnv1aInt(h, Mathf.RoundToInt(p.x * 100f));
-        h = Fnv1aInt(h, Mathf.RoundToInt(p.y * 100f));
+        if (netId == 0 || (ById.TryGetValue(netId, out Entry clash) && clash.SpawnPoint != spawn))
+        {
+            // Not in the table (or a rebuild shifted ordinals): legacy ordinal path, skipping ids already taken.
+            Vector3 p = spawn.transform.position;
+            uint h = EnemyNetIds.PositionHash(scene, Mathf.RoundToInt(p.x * 100f), Mathf.RoundToInt(p.y * 100f));
+            OrdinalCounters.TryGetValue(h, out int ordinal);
+            do { netId = EnemyNetIds.SpawnNetId(h, ordinal++); } while (ById.ContainsKey(netId));
+            OrdinalCounters[h] = ordinal;
+            DashParryDebugLog.LogOnce("EnemySync.fallbackId." + scene + "." + netId,
+                $"[EnemySync] spawn '{spawn.name}' not in the deterministic table, fallback id {netId} (may differ between host and client)");
+        }
 
-        OrdinalCounters.TryGetValue(h, out int ordinal);
-        OrdinalCounters[h] = ordinal + 1;
-        uint netId = Fnv1aInt(h, ordinal);
-
-        ById[netId] = new Entry { NetId = netId, Enemy = enemy, SpawnPoint = spawn };
+        ById[netId] = new Entry { NetId = netId, Enemy = enemy, SpawnPoint = spawn, IsBoss = SafeIsBoss(enemy) };
         BySpawn[spawn] = netId;
         return netId;
+    }
+
+    internal static bool SafeIsBoss(Enemy enemy)
+    {
+        try { return enemy != null && BossTargetController.IsBoss(enemy); }
+        catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncRegistry.cs:SafeIsBoss"); return false; }
+    }
+
+    // ---- scene-placed enemies ----
+
+    private static string _scenePlacedScene;
+    private static int _scenePlacedCount;
+
+    /// <summary>True once RegisterScenePlaced ran for the current level (dynamic detection starts after it).</summary>
+    internal static bool ScenePlacedReady
+    {
+        get { string s = GetCurrentSceneName(); return !string.IsNullOrEmpty(s) && _scenePlacedScene == s; }
+    }
+
+    internal static int ScenePlacedCount => _scenePlacedCount;
+
+    /// <summary>Scaling clones, test dummies and our own mirrors never take part in scene / dynamic detection.</summary>
+    internal static bool IsSyncCandidate(Enemy en)
+    {
+        if (en == null) return false;
+        try
+        {
+            if (en.hideFlags != HideFlags.None) return false;
+            if (!en.gameObject.scene.IsValid()) return false; // prefab / asset
+            if (en.GetComponent<CoopClonedEnemyTag>() != null) return false;
+            if (TypeNameInChain(en.GetType(), "TestDummyEnemy")) return false;
+            if (!string.IsNullOrEmpty(en.Id) && en.Id.StartsWith("DUMMY", StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+        catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncRegistry.cs:IsSyncCandidate"); return false; }
+    }
+
+    /// <summary>
+    /// Level load (host and client, online only): registers every Enemy present in the loaded scenes (active or not)
+    /// that has no id yet (not spawn-point created, not a scaling clone) under a deterministic id. On the online
+    /// client each one is neutralized and puppetized like spawn-point enemies.
+    /// </summary>
+    internal static void RegisterScenePlaced()
+    {
+        string scene = GetCurrentSceneName();
+        if (string.IsNullOrEmpty(scene) || _scenePlacedScene == scene) return;
+        if (_sceneName != scene) ResetForScene(scene);
+        _scenePlacedScene = scene;
+        _scenePlacedCount = 0;
+        int bosses = 0;
+        try
+        {
+            var registered = new HashSet<Enemy>();
+            foreach (var e in ById.Values) if (e.Enemy != null) registered.Add(e.Enemy);
+
+            var enemies = new List<Enemy>();
+            var keys = new List<EnemySpawnKey>();
+            foreach (Enemy en in Resources.FindObjectsOfTypeAll<Enemy>())
+            {
+                if (!IsSyncCandidate(en) || registered.Contains(en)) continue;
+                Vector3 p = en.transform.position;
+                enemies.Add(en);
+                keys.Add(new EnemySpawnKey
+                {
+                    Scene = scene,
+                    XCenti = Mathf.RoundToInt(p.x * 100f),
+                    YCenti = Mathf.RoundToInt(p.y * 100f),
+                    NamePath = NamePath(en.transform),
+                    SiblingPath = SiblingPath(en.transform)
+                });
+            }
+
+            uint[] ids = EnemyNetIds.AssignScenePlacedNetIds(keys);
+            bool client = CoopNetworkManager.IsOnlineClient;
+            for (int i = 0; i < enemies.Count; i++)
+            {
+                uint id = ids[i];
+                if (ById.ContainsKey(id))
+                {
+                    DashParryDebugLog.LogOnce("EnemySync.scenePlacedClash." + scene + "." + id,
+                        $"[EnemySync] scene-placed '{keys[i].NamePath}' id {id} already taken, not synced", isWarning: true);
+                    continue;
+                }
+                bool isBoss = SafeIsBoss(enemies[i]);
+                if (isBoss) bosses++;
+                ById[id] = new Entry { NetId = id, Enemy = enemies[i], IsScenePlaced = true, IsBoss = isBoss };
+                _scenePlacedCount++;
+                if (client) NeutralizeAsPuppet(enemies[i], null, id);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (Main.CoopLocal != null)
+                Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] scene-placed registration failed: {ex}", Main.CoopLocal);
+        }
+        if (Main.CoopLocal != null)
+            Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync] scene-placed registrados={_scenePlacedCount} (bosses={bosses}) en '{scene}' (total={ById.Count})", Main.CoopLocal);
+    }
+
+    // ---- runtime (dynamic) enemies ----
+
+    private static uint _dynamicCounter;
+
+    /// <summary>Host: next free dynamic id (the counter is never reset, ids stay unique across scenes).</summary>
+    internal static uint NextDynamicId()
+    {
+        for (int guard = 0; guard < 1024; guard++)
+        {
+            uint id = EnemyNetIds.DynamicNetId(++_dynamicCounter);
+            if (!ById.ContainsKey(id)) return id;
+        }
+        return 0;
+    }
+
+    /// <summary>Registers a runtime enemy under netId (host-assigned). Returns false if netId is held by another enemy.</summary>
+    internal static bool RegisterDynamic(Enemy enemy, uint netId, string prefabKey, uint ownerNetId)
+    {
+        if (enemy == null || netId == 0) return false;
+        string scene = GetCurrentSceneName();
+        if (_sceneName != scene) ResetForScene(scene);
+        if (ById.TryGetValue(netId, out Entry existing) && existing.Enemy != null && existing.Enemy != enemy) return false;
+        ById[netId] = new Entry
+        {
+            NetId = netId, Enemy = enemy, IsDynamic = true, PrefabKey = prefabKey, OwnerNetId = ownerNetId, IsBoss = SafeIsBoss(enemy)
+        };
+        return true;
+    }
+
+    internal static void Remove(uint netId) { ById.Remove(netId); }
+
+    /// <summary>
+    /// Registers an enemy-scaling clone of the registered enemy origNetId under a deterministic id.
+    /// Returns 0 if the original is not registered or the id is held by another live enemy.
+    /// </summary>
+    internal static uint RegisterClone(Enemy clone, uint origNetId, int cloneIndex)
+    {
+        if (clone == null || !ById.ContainsKey(origNetId)) return 0;
+        uint netId = EnemyNetIds.CloneNetId(origNetId, cloneIndex);
+        if (ById.TryGetValue(netId, out Entry existing) && existing.Enemy != null && existing.Enemy != clone) return 0;
+        ById[netId] = new Entry { NetId = netId, Enemy = clone, SpawnPoint = null, IsClone = true, OrigNetId = origNetId, CloneIndex = cloneIndex, IsBoss = SafeIsBoss(clone) };
+        return netId;
+    }
+
+    internal static int CloneCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (var e in ById.Values) if (e.IsClone) n++;
+            return n;
+        }
     }
 
     internal static void OnLevelLoadedLog()
@@ -209,13 +456,35 @@ internal static class EnemySyncRegistry
         {
             foreach (var rb in root.GetComponentsInChildren<Rigidbody2D>(true))
             {
-                try { if (rb != null) rb.simulated = false; } catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncRegistry.cs:212"); }
+                // Stay simulated: a non-simulated body drops its colliders from the physics world, so the local
+                // sword's AttackArea (Collider2D.OverlapCollider) never sees the puppet. Kinematic + zero velocity /
+                // gravity means nothing pushes it: CoopEnemyPuppet sets the transform every frame.
+                try
+                {
+                    if (rb == null) continue;
+                    rb.isKinematic = true;
+                    rb.velocity = Vector2.zero;
+                    rb.angularVelocity = 0f;
+                    rb.gravityScale = 0f;
+                }
+                catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncRegistry.cs:212"); }
             }
         }
         catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncRegistry.cs:215"); }
 
         bool isBoss = false;
         try { isBoss = BossTargetController.IsBoss(enemy); } catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncRegistry.cs:218"); }
+
+        if (isBoss)
+        {
+            // Boss scripting (PlayMaker FSMs under the boss root) would drive phases / attacks locally and diverge.
+            try
+            {
+                foreach (PlayMakerFSM fsm in root.GetComponentsInChildren<PlayMakerFSM>(true))
+                    TryDisable(fsm);
+            }
+            catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncRegistry.cs:bossFsm"); }
+        }
 
         try
         {

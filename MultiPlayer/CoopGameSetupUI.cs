@@ -133,31 +133,10 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-    // Modal de asignación secuencial de controles al pulsar Comenzar
-
-    private GameObject deviceAssignModal;
-
-    private Text deviceAssignPlayerHeader;
-
-    private Text deviceAssignPromptText;
-
-    private Text deviceAssignStatusText;
-
-    private Text deviceAssignSummaryText;
-
-    private Text deviceAssignCancelText;
-
-    private bool isAssigningDevices = false;
-
-    private int currentAssignSlotIndex = 0;
-
-    private float assignSuccessTimer = 0f;
-
-    private float assignInputCooldown = 0f;
 
 
 
-    // Modal de dificultad y configuración de enemigos (aparece tras asignar mandos)
+    // Modal de dificultad y configuración de enemigos (aparece tras personalizar a los jugadores locales)
 
     private GameObject enemyDifficultyModal;
 
@@ -191,13 +170,11 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-    // Edición de nombre con teclado
+    // Página de personalización por jugador (compartida con el flujo online y la partida guardada)
 
-    private bool isEditingName = false;
+    private global::Blasphemous.CoopLocal.MultiPlayer.CoopPlayerCustomizeScreen customizeScreen;
 
-    private int editingPlayerIndex = 0;
-
-    private string editingBuffer = "";
+    private GameObject centerPanelObj;
 
 
 
@@ -933,171 +910,13 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         footerTipText.color = new Color(0.85f, 0.75f, 0.40f, 0.95f);
 
-        footerTipText.text = "Pulsa [ F2 ] para omitir y comenzar directamente sin configurar mandos.";
+        footerTipText.text = "Pulsa [ F2 ] para omitir la personalización y comenzar con los controles por defecto.";
 
 
 
-        // 9. Modal de asignación secuencial de controles
-
-        deviceAssignModal = CreateUiElement("DeviceAssignModal", panelObj.transform);
-
-        RectTransform damRt = deviceAssignModal.GetComponent<RectTransform>();
-
-        damRt.anchorMin = Vector2.zero;
-
-        damRt.anchorMax = Vector2.one;
-
-        damRt.sizeDelta = Vector2.zero;
-
-        Image damBg = deviceAssignModal.AddComponent<Image>();
-
-        damBg.color = new Color(0.02f, 0.02f, 0.04f, 0.96f);
-
-
-
-        GameObject modalBox = CreateUiElement("ModalBox", deviceAssignModal.transform);
-
-        RectTransform mbRt = modalBox.GetComponent<RectTransform>();
-
-        mbRt.sizeDelta = new Vector2(780f, 440f);
-
-        mbRt.anchoredPosition = Vector2.zero;
-
-        Image mbBg = modalBox.AddComponent<Image>();
-
-        mbBg.color = new Color(0.08f, 0.08f, 0.11f, 0.98f);
-
-        Outline mbOut = modalBox.AddComponent<Outline>();
-
-        mbOut.effectColor = new Color(0.85f, 0.70f, 0.30f, 0.90f);
-
-        mbOut.effectDistance = new Vector2(3f, -3f);
-
-
-
-        GameObject daTitleObj = CreateUiElement("Title", modalBox.transform);
-
-        RectTransform daTitleRt = daTitleObj.GetComponent<RectTransform>();
-
-        daTitleRt.anchoredPosition = new Vector2(0f, 160f);
-
-        daTitleRt.sizeDelta = new Vector2(720f, 40f);
-
-        Text daTitleTxt = daTitleObj.AddComponent<Text>();
-
-        daTitleTxt.font = gameFont;
-
-        daTitleTxt.fontSize = 20;
-
-        daTitleTxt.alignment = TextAnchor.MiddleCenter;
-
-        daTitleTxt.color = new Color(0.85f, 0.70f, 0.30f, 1f);
-
-        daTitleTxt.text = "ASIGNACIÓN DE CONTROL";
-
-
-
-        GameObject daHdrObj = CreateUiElement("PlayerHeader", modalBox.transform);
-
-        RectTransform daHdrRt = daHdrObj.GetComponent<RectTransform>();
-
-        daHdrRt.anchoredPosition = new Vector2(0f, 95f);
-
-        daHdrRt.sizeDelta = new Vector2(720f, 50f);
-
-        deviceAssignPlayerHeader = daHdrObj.AddComponent<Text>();
-
-        deviceAssignPlayerHeader.font = gameFont;
-
-        deviceAssignPlayerHeader.fontSize = 28;
-
-        deviceAssignPlayerHeader.alignment = TextAnchor.MiddleCenter;
-
-
-
-        GameObject daPrmObj = CreateUiElement("Prompt", modalBox.transform);
-
-        RectTransform daPrmRt = daPrmObj.GetComponent<RectTransform>();
-
-        daPrmRt.anchoredPosition = new Vector2(0f, 30f);
-
-        daPrmRt.sizeDelta = new Vector2(720f, 45f);
-
-        deviceAssignPromptText = daPrmObj.AddComponent<Text>();
-
-        deviceAssignPromptText.font = gameFont;
-
-        deviceAssignPromptText.fontSize = 17;
-
-        deviceAssignPromptText.alignment = TextAnchor.MiddleCenter;
-
-        deviceAssignPromptText.color = new Color(0.92f, 0.92f, 0.92f, 1f);
-
-        deviceAssignPromptText.text = "Presiona el botón del control que vas a usar o teclado.";
-
-
-
-        GameObject daStsObj = CreateUiElement("Status", modalBox.transform);
-
-        RectTransform daStsRt = daStsObj.GetComponent<RectTransform>();
-
-        daStsRt.anchoredPosition = new Vector2(0f, -40f);
-
-        daStsRt.sizeDelta = new Vector2(720f, 40f);
-
-        deviceAssignStatusText = daStsObj.AddComponent<Text>();
-
-        deviceAssignStatusText.font = gameFont;
-
-        deviceAssignStatusText.fontSize = 19;
-
-        deviceAssignStatusText.alignment = TextAnchor.MiddleCenter;
-
-
-
-        GameObject daSumObj = CreateUiElement("Summary", modalBox.transform);
-
-        RectTransform daSumRt = daSumObj.GetComponent<RectTransform>();
-
-        daSumRt.anchoredPosition = new Vector2(0f, -110f);
-
-        daSumRt.sizeDelta = new Vector2(720f, 35f);
-
-        deviceAssignSummaryText = daSumObj.AddComponent<Text>();
-
-        deviceAssignSummaryText.font = gameFont;
-
-        deviceAssignSummaryText.fontSize = 14;
-
-        deviceAssignSummaryText.alignment = TextAnchor.MiddleCenter;
-
-        deviceAssignSummaryText.color = new Color(0.65f, 0.65f, 0.65f, 1f);
-
-
-
-        GameObject daCnlObj = CreateUiElement("CancelHint", modalBox.transform);
-
-        RectTransform daCnlRt = daCnlObj.GetComponent<RectTransform>();
-
-        daCnlRt.anchoredPosition = new Vector2(0f, -165f);
-
-        daCnlRt.sizeDelta = new Vector2(720f, 25f);
-
-        deviceAssignCancelText = daCnlObj.AddComponent<Text>();
-
-        deviceAssignCancelText.font = gameFont;
-
-        deviceAssignCancelText.fontSize = 13;
-
-        deviceAssignCancelText.alignment = TextAnchor.MiddleCenter;
-
-        deviceAssignCancelText.color = new Color(0.55f, 0.55f, 0.55f, 1f);
-
-        deviceAssignCancelText.text = "[ ESC / B ]: Volver al menú   •   [ F2 ]: Pasar directamente";
-
-
-
-        deviceAssignModal.SetActive(false);
+        // 9. Página de personalización por jugador (la misma del flujo online y de la partida guardada)
+        customizeScreen = new global::Blasphemous.CoopLocal.MultiPlayer.CoopPlayerCustomizeScreen(canvasObj.transform, gameFont);
+        centerPanelObj = panelObj;
 
 
 
@@ -1363,7 +1182,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         enemyDiffBackText.color = new Color(1f, 0.45f, 0.45f, 1f);
 
-        enemyDiffBackText.text = "VOLVER A MANDOS";
+        enemyDiffBackText.text = "VOLVER A JUGADORES";
 
 
 
@@ -1421,11 +1240,11 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         inputCooldown = 0.25f;
 
-        isAssigningDevices = false;
+        if (customizeScreen != null) customizeScreen.Hide();
 
         isConfiguringEnemyDifficulty = false;
 
-        if (deviceAssignModal != null) deviceAssignModal.SetActive(false);
+        if (centerPanelObj != null) centerPanelObj.SetActive(true);
 
         if (enemyDifficultyModal != null) enemyDifficultyModal.SetActive(false);
 
@@ -1460,11 +1279,10 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         IsOpen = false;
 
-        isAssigningDevices = false;
+        if (customizeScreen != null) customizeScreen.Hide();
 
         isConfiguringEnemyDifficulty = false;
 
-        if (deviceAssignModal != null) deviceAssignModal.SetActive(false);
 
         if (enemyDifficultyModal != null) enemyDifficultyModal.SetActive(false);
 
@@ -1510,6 +1328,13 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
+        // Página de personalización por jugador abierta: recibe toda la entrada
+        if (customizeScreen != null && customizeScreen.IsVisible)
+        {
+            customizeScreen.Update();
+            return;
+        }
+
         // Atajo global F2: pasar directamente la asignación o iniciar
 
         if (Input.GetKeyDown(KeyCode.F2))
@@ -1538,17 +1363,6 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-        // Modal de asignación secuencial de controles para cada jugador
-
-        if (isAssigningDevices)
-
-        {
-
-            UpdateDeviceAssignInput();
-
-            return;
-
-        }
 
 
 
@@ -1576,17 +1390,6 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-        // Modo interactivo de edición de nombre con teclado
-
-        if (isEditingName)
-
-        {
-
-            HandleNameEditingInput();
-
-            return;
-
-        }
 
 
 
@@ -1638,117 +1441,6 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-    private void HandleNameEditingInput()
-
-    {
-
-        // Cancelar con Escape
-
-        if (Input.GetKeyDown(KeyCode.Escape))
-
-        {
-
-            isEditingName = false;
-
-            PlayNavSound();
-
-            RefreshDisplay();
-
-            return;
-
-        }
-
-
-
-        // Confirmar con Enter, KeypadEnter o botón de confirmación / ataque
-
-        bool confirm = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) ||
-
-                       Player2Pad.SelectDown;
-
-
-
-        string typed = Input.inputString;
-
-        if (!string.IsNullOrEmpty(typed))
-
-        {
-
-            foreach (char c in typed)
-
-            {
-
-                if (c == '\b') // Backspace
-
-                {
-
-                    if (editingBuffer.Length > 0)
-
-                    {
-
-                        editingBuffer = editingBuffer.Substring(0, editingBuffer.Length - 1);
-
-                        PlayNavSound();
-
-                    }
-
-                }
-
-                else if (c == '\n' || c == '\r') // Enter
-
-                {
-
-                    confirm = true;
-
-                }
-
-                else if (c >= 32 && c <= 126 && editingBuffer.Length < 14) // Carácter imprimible
-
-                {
-
-                    editingBuffer += c;
-
-                }
-
-            }
-
-        }
-
-
-
-        if (confirm)
-
-        {
-
-            string finalName = editingBuffer.Trim();
-
-            if (string.IsNullOrEmpty(finalName))
-
-            {
-
-                finalName = $"Jugador {editingPlayerIndex + 1}";
-
-            }
-
-            CoopGameConfig.Slots[editingPlayerIndex].Name = finalName;
-
-            CoopGameConfig.ApplyToRegistry();
-
-            CoopGameConfig.Save();
-
-            isEditingName = false;
-
-            PlayToggleSound();
-
-            inputCooldown = 0.20f;
-
-        }
-
-
-
-        RefreshDisplay();
-
-    }
 
 
 
@@ -2236,51 +1928,20 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
                 if (CoopGameConfig.IsRemoteSlot(selectedPlayerIndex) && (selectedConfigRow == 0 || selectedConfigRow == 3)) { PlayToggleSound(); break; } // nombre y skin los decide el jugador online
                 switch (selectedConfigRow)
-
                 {
-
-                    case 0: // Nombre (Escribir con teclado)
-
-                        isEditingName = true;
-
-                        editingPlayerIndex = selectedPlayerIndex;
-
-                        editingBuffer = CoopGameConfig.Slots[selectedPlayerIndex].Name ?? "";
-
-                        PlayToggleSound();
-
-                        inputCooldown = 0.20f;
-
-                        break;
-
                     case 1: // Tipo de Control (Local vs Online)
-
                         if (selectedPlayerIndex > 0)
-
                         {
-
                             ToggleLocalOnline(selectedPlayerIndex);
-
                         }
-
                         break;
-
-                    case 2: // Color de Texto
-
+                    case 2 when CoopGameConfig.IsRemoteSlot(selectedPlayerIndex): // el anfitrión decide el color del jugador online
                         CycleColor(selectedPlayerIndex, 1);
-
                         PlayToggleSound();
-
                         break;
-
-                    case 3: // Aspecto / Skin
-
-                        CycleSkin(selectedPlayerIndex, 1);
-
-                        PlayToggleSound();
-
+                    default: // Nombre / Color / Aspecto: misma página de personalización que el resto de flujos
+                        OpenPlayerCustomization(selectedPlayerIndex);
                         break;
-
                 }
 
                 break;
@@ -2293,7 +1954,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
                 {
 
-                    StartDeviceAssignment();
+                    StartLocalPlayerCustomization(false);
 
                 }
 
@@ -2317,492 +1978,50 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-    private void AdvanceToNextAssignableSlot()
+    private static int ActivePlayerCount => CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4) : 1;
 
+    /// <summary>
+    /// "¡COMENZAR PARTIDA!": every LOCAL player goes through the shared per-player page (name, text color, skin, control
+    /// type without shared devices), then the enemy difficulty modal. Online players customize themselves when joining.
+    /// </summary>
+    private void StartLocalPlayerCustomization(bool fromLastPage)
     {
-
-        int activePlayers = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4) : 1;
-
-        while (currentAssignSlotIndex < activePlayers && CoopGameConfig.Slots[currentAssignSlotIndex].Device == CoopDeviceType.RemoteSteam)
-
+        int active = ActivePlayerCount;
+        int[] slots = global::Blasphemous.CoopLocal.MultiPlayer.CoopLocalSlotCustomizer.LocalSlots(active);
+        if (slots.Length == 0)
         {
-
-            currentAssignSlotIndex++;
-
+            OpenEnemyDifficultyModal();
+            return;
         }
-
+        ShowCustomizeScreen(slots, active, fromLastPage ? slots.Length - 1 : 0, OpenEnemyDifficultyModal);
     }
 
-
-
-    private void StartDeviceAssignment()
-
+    /// <summary>Edits one local player's card with the shared per-player page (back = no changes).</summary>
+    private void OpenPlayerCustomization(int slot)
     {
-
-        int activePlayers = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4) : 1;
-
-        for (int i = 0; i < activePlayers; i++)
-
-        {
-
-            if (CoopGameConfig.Slots[i].Device != CoopDeviceType.RemoteSteam)
-
-            {
-
-                CoopGameConfig.Slots[i].Device = CoopDeviceType.Unassigned;
-
-            }
-
-        }
-
-
-
-        currentAssignSlotIndex = 0;
-
-        AdvanceToNextAssignableSlot();
-
-
-
-        if (currentAssignSlotIndex >= activePlayers)
-
-        {
-
-            FinishDeviceAssignmentAndStart();
-
-            return;
-
-        }
-
-
-
-        isAssigningDevices = true;
-
-        assignSuccessTimer = 0f;
-
-        assignInputCooldown = 0.35f;
-
-
-
-        if (deviceAssignModal != null)
-
-        {
-
-            deviceAssignModal.SetActive(true);
-
-        }
-
-        UpdateDeviceAssignModalDisplay();
-
+        PlayToggleSound();
+        ShowCustomizeScreen(new[] { slot }, ActivePlayerCount, 0, null);
     }
 
-
-
-    private void UpdateDeviceAssignModalDisplay()
-
+    private void ShowCustomizeScreen(int[] slots, int active, int startPage, Action afterDone)
     {
-
-        if (deviceAssignModal == null || !deviceAssignModal.activeSelf) return;
-
-
-
-        int activePlayers = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4) : 1;
-
-        if (currentAssignSlotIndex >= activePlayers) return;
-
-
-
-        string pName = CoopGameConfig.Slots[currentAssignSlotIndex].Name;
-
-        if (string.IsNullOrEmpty(pName)) pName = $"Jugador {currentAssignSlotIndex + 1}";
-
-
-
-        int colorIdx = Mathf.Clamp(CoopGameConfig.Slots[currentAssignSlotIndex].ColorIndex, 0, CoopGameConfig.Palette.Length - 1);
-
-        Color32 pColor = CoopGameConfig.Palette[colorIdx].Color;
-
-
-
-        if (deviceAssignPlayerHeader != null)
-
+        if (centerPanelObj != null) centerPanelObj.SetActive(false);
+        bool opened = global::Blasphemous.CoopLocal.MultiPlayer.CoopLocalSlotCustomizer.Open(
+            customizeScreen, global::Blasphemous.CoopLocal.MultiPlayer.CoopCustomizeMode.LocalSlotSetup, slots, active, startPage,
+            onDone: () => { OnCustomizeClosed(); afterDone?.Invoke(); },
+            onBack: OnCustomizeClosed);
+        if (!opened)
         {
-
-            deviceAssignPlayerHeader.color = pColor;
-
-            deviceAssignPlayerHeader.text = $"[ {pName} ]   •   P{currentAssignSlotIndex + 1}";
-
+            OnCustomizeClosed();
+            afterDone?.Invoke();
         }
-
-
-
-        if (deviceAssignPromptText != null)
-
-        {
-
-            if (currentAssignSlotIndex == 0)
-
-                deviceAssignPromptText.text = "Presiona el botón del control que vas a usar o teclado (Host P1).";
-
-            else
-
-                deviceAssignPromptText.text = "Presiona el botón del control, teclado, o tecla [O] para 🌐 Steam Online.";
-
-        }
-
-
-
-        if (deviceAssignStatusText != null)
-
-        {
-
-            deviceAssignStatusText.color = new Color(0.80f, 0.80f, 0.80f, 1f);
-
-            deviceAssignStatusText.text = $"[ Esperando que {pName} (P{currentAssignSlotIndex + 1}) presione un botón... ]";
-
-        }
-
-
-
-        if (deviceAssignSummaryText != null)
-
-        {
-
-            StringBuilder sb = new StringBuilder();
-
-            for (int i = 0; i < activePlayers; i++)
-
-            {
-
-                if (CoopGameConfig.Slots[i].Device == CoopDeviceType.Unassigned) continue;
-
-                if (sb.Length > 0) sb.Append("   |   ");
-
-                sb.Append($"P{i + 1} ({CoopGameConfig.Slots[i].Name}): {CoopGameConfig.GetDeviceDisplayName(CoopGameConfig.Slots[i].Device)}");
-
-            }
-
-            deviceAssignSummaryText.text = sb.ToString();
-
-        }
-
     }
 
-
-
-    private void UpdateDeviceAssignInput()
-
+    private void OnCustomizeClosed()
     {
-
-        float dt = Time.unscaledDeltaTime;
-
-
-
-        if (assignSuccessTimer > 0f)
-
-        {
-
-            assignSuccessTimer -= dt;
-
-            if (assignSuccessTimer <= 0f)
-
-            {
-
-                currentAssignSlotIndex++;
-
-                AdvanceToNextAssignableSlot();
-
-                int activePlayers = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4) : 1;
-
-                if (currentAssignSlotIndex >= activePlayers)
-
-                {
-
-                    FinishDeviceAssignmentAndStart();
-
-                    return;
-
-                }
-
-                else
-
-                {
-
-                    assignInputCooldown = 0.30f;
-
-                    UpdateDeviceAssignModalDisplay();
-
-                }
-
-            }
-
-            return;
-
-        }
-
-
-
-        if (assignInputCooldown > 0f)
-
-        {
-
-            assignInputCooldown -= dt;
-
-            return;
-
-        }
-
-
-
-        // Asignar jugador como Steam Online con tecla [O] o [F3] (solo invitados P2..P4)
-
-        if (currentAssignSlotIndex >= 1 && (Input.GetKeyDown(KeyCode.O) || Input.GetKeyDown(KeyCode.F3)))
-
-        {
-
-            CoopGameConfig.AssignDevice(currentAssignSlotIndex, CoopDeviceType.RemoteSteam);
-
-            CoopGameConfig.Slots[currentAssignSlotIndex].IsOnlineConnected = false;
-
-            Core.Audio?.PlayOneShot("event:/SFX/UI/EquipItem");
-
-            if (deviceAssignStatusText != null)
-
-            {
-
-                deviceAssignStatusText.color = new Color(0.35f, 0.85f, 1f, 1f);
-
-                deviceAssignStatusText.text = $"✔ ¡{CoopGameConfig.Slots[currentAssignSlotIndex].Name} configurado como 🌐 Steam Online!";
-
-            }
-
-            assignSuccessTimer = 0.50f;
-
-            return;
-
-        }
-
-
-
-        // Pasar directamente sin seleccionar controles con F2
-
-        if (Input.GetKeyDown(KeyCode.F2))
-
-        {
-
-            BypassDeviceAssignment();
-
-            return;
-
-        }
-
-
-
-        // Cancelar con Escape o Botón B / Círculo
-
-        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.JoystickButton1))
-
-        {
-
-            CancelDeviceAssignment();
-
-            return;
-
-        }
-
-
-
-        // 1. Detectar mandos (Joystick 1..4)
-
-        int detectedJoy = -1;
-
-        for (int j = 1; j <= 4; j++)
-
-        {
-
-            KeyCode start = KeyCode.Joystick1Button0 + ((j - 1) * 20);
-
-            for (int b = 0; b < 20; b++)
-
-            {
-
-                if (Input.GetKeyDown((KeyCode)((int)start + b)))
-
-                {
-
-                    detectedJoy = j;
-
-                    break;
-
-                }
-
-            }
-
-            if (detectedJoy != -1) break;
-
-        }
-
-
-
-        if (detectedJoy != -1)
-
-        {
-
-            CoopDeviceType dev = (CoopDeviceType)(detectedJoy + 1); // Gamepad1..4
-
-
-
-            // Verificar si este mando ya fue tomado por un jugador anterior
-
-            bool taken = false;
-
-            string takenBy = "";
-
-            for (int p = 0; p < currentAssignSlotIndex; p++)
-
-            {
-
-                if (CoopGameConfig.Slots[p].Device == dev)
-
-                {
-
-                    taken = true;
-
-                    takenBy = CoopGameConfig.Slots[p].Name;
-
-                    break;
-
-                }
-
-            }
-
-
-
-            if (taken)
-
-            {
-
-                if (deviceAssignStatusText != null)
-
-                {
-
-                    deviceAssignStatusText.color = new Color(1f, 0.40f, 0.40f, 1f);
-
-                    deviceAssignStatusText.text = $"¡Mando {detectedJoy} ya asignado a {takenBy}! Usa otro control o teclado.";
-
-                }
-
-                Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-
-                assignInputCooldown = 0.35f;
-
-                return;
-
-            }
-
-
-
-            // Asignación de mando confirmada
-
-            CoopGameConfig.AssignDevice(currentAssignSlotIndex, dev);
-
-            Core.Audio?.PlayOneShot("event:/SFX/UI/EquipItem");
-
-            if (deviceAssignStatusText != null)
-
-            {
-
-                deviceAssignStatusText.color = new Color(0.35f, 1f, 0.45f, 1f);
-
-                deviceAssignStatusText.text = $"✔ ¡Mando {detectedJoy} asignado a {CoopGameConfig.Slots[currentAssignSlotIndex].Name}!";
-
-            }
-
-            assignSuccessTimer = 0.50f;
-
-            return;
-
-        }
-
-
-
-        // 2. Detectar Teclado si no se pulsó ningún botón de mando
-
-        if (Input.anyKeyDown && !Input.GetKeyDown(KeyCode.Escape) && !IsAnyJoystickButtonHeld())
-
-        {
-
-            // Verificar si el teclado ya fue asignado
-
-            bool taken = false;
-
-            string takenBy = "";
-
-            for (int p = 0; p < currentAssignSlotIndex; p++)
-
-            {
-
-                if (CoopGameConfig.Slots[p].Device == CoopDeviceType.Keyboard)
-
-                {
-
-                    taken = true;
-
-                    takenBy = CoopGameConfig.Slots[p].Name;
-
-                    break;
-
-                }
-
-            }
-
-
-
-            if (taken)
-
-            {
-
-                if (deviceAssignStatusText != null)
-
-                {
-
-                    deviceAssignStatusText.color = new Color(1f, 0.40f, 0.40f, 1f);
-
-                    deviceAssignStatusText.text = $"¡El teclado ya fue asignado a {takenBy}! Conecta o usa un mando.";
-
-                }
-
-                Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-
-                assignInputCooldown = 0.35f;
-
-                return;
-
-            }
-
-
-
-            // Asignación de teclado confirmada
-
-            CoopGameConfig.AssignDevice(currentAssignSlotIndex, CoopDeviceType.Keyboard);
-
-            Core.Audio?.PlayOneShot("event:/SFX/UI/EquipItem");
-
-            if (deviceAssignStatusText != null)
-
-            {
-
-                deviceAssignStatusText.color = new Color(0.35f, 1f, 0.45f, 1f);
-
-                deviceAssignStatusText.text = $"✔ ¡Teclado asignado a {CoopGameConfig.Slots[currentAssignSlotIndex].Name}!";
-
-            }
-
-            assignSuccessTimer = 0.50f;
-
-            return;
-
-        }
-
+        if (centerPanelObj != null) centerPanelObj.SetActive(true);
+        inputCooldown = 0.25f;
+        RefreshDisplay();
     }
 
 
@@ -2837,15 +2056,6 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-        if (deviceAssignModal != null)
-
-        {
-
-            deviceAssignModal.SetActive(false);
-
-        }
-
-        isAssigningDevices = false;
 
 
 
@@ -2855,7 +2065,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         {
 
-            Blasphemous.ModdingAPI.ModLog.Info("[CoopSetupUI] F2 presionado -> Asignación de controles omitida directamente (P1=Teclado, P2..P4=Mandos).", Main.CoopLocal);
+            Blasphemous.ModdingAPI.ModLog.Info("[CoopSetupUI] F2 presionado -> Personalización omitida, controles por defecto (P1=Teclado, P2..P4=Mandos).", Main.CoopLocal);
 
         }
 
@@ -2867,47 +2077,6 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-    private void CancelDeviceAssignment()
-
-    {
-
-        isAssigningDevices = false;
-
-        if (deviceAssignModal != null)
-
-        {
-
-            deviceAssignModal.SetActive(false);
-
-        }
-
-        inputCooldown = 0.25f;
-
-        Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-
-        RefreshDisplay();
-
-    }
-
-
-
-    private void FinishDeviceAssignmentAndStart()
-
-    {
-
-        isAssigningDevices = false;
-
-        if (deviceAssignModal != null)
-
-        {
-
-            deviceAssignModal.SetActive(false);
-
-        }
-
-        OpenEnemyDifficultyModal();
-
-    }
 
 
 
@@ -3145,7 +2314,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         enemyDiffBackOutline.effectDistance = isBack ? new Vector2(3f, -3f) : new Vector2(2f, -2f);
 
-        enemyDiffBackText.text = (isBack ? "► " : "") + "VOLVER A MANDOS";
+        enemyDiffBackText.text = (isBack ? "► " : "") + "VOLVER A JUGADORES";
 
     }
 
@@ -3347,7 +2516,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
                 {
 
-                    ReturnToDeviceAssignment();
+                    ReturnToPlayerCustomization();
 
                 }
 
@@ -3377,7 +2546,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         {
 
-            ReturnToDeviceAssignment();
+            ReturnToPlayerCustomization();
 
         }
 
@@ -3555,7 +2724,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-    private void ReturnToDeviceAssignment()
+    private void ReturnToPlayerCustomization()
 
     {
 
@@ -3571,7 +2740,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
 
-        StartDeviceAssignment();
+        StartLocalPlayerCustomization(true);
 
     }
 
@@ -3597,29 +2766,6 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-    private static bool IsAnyJoystickButtonHeld()
-
-    {
-
-        for (int j = 1; j <= 4; j++)
-
-        {
-
-            KeyCode start = KeyCode.Joystick1Button0 + ((j - 1) * 20);
-
-            for (int b = 0; b < 20; b++)
-
-            {
-
-                if (Input.GetKey((KeyCode)((int)start + b))) return true;
-
-            }
-
-        }
-
-        return false;
-
-    }
 
 
 
@@ -3667,39 +2813,6 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-    private void CycleSkin(int playerIndex, int dir)
-
-    { if (CoopGameConfig.IsRemoteSlot(playerIndex)) return;
-
-        string curSkin = CoopGameConfig.Slots[playerIndex].SkinId;
-
-        int idx = CoopGameConfig.GetSkinIndex(curSkin);
-
-        int total = CoopGameConfig.AvailableSkins.Length;
-
-        int nextIdx = (idx + dir + total) % total;
-
-        CoopGameConfig.Slots[playerIndex].SkinId = CoopGameConfig.AvailableSkins[nextIdx].Id;
-
-
-
-        // Si es P1, actualizar la skin activa en ColorPaletteManager
-
-        if (playerIndex == 0 && Core.ColorPaletteManager != null)
-
-        {
-
-            Core.ColorPaletteManager.SetCurrentColorPaletteId(CoopGameConfig.Slots[playerIndex].SkinId);
-
-        }
-
-
-
-        CoopGameConfig.ApplyToRegistry();
-
-        CoopGameConfig.Save();
-
-    }
 
 
 
@@ -3717,11 +2830,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         {
 
-            subtitleText.text = isEditingName
-
-                ? "[ESC] Cancelar  |  [ENTER] Guardar Nombre  |  Escribe el nombre con el teclado..."
-
-                : "[◄ / ►] Mover entre Jugadores y Ajustes  |  [▲ / ▼] Seleccionar Fila  |  [BOTÓN ATAQUE (X/K)]: Cambiar / Escribir";
+            subtitleText.text = "[◄ / ►] Mover entre Jugadores y Ajustes  |  [▲ / ▼] Seleccionar Fila  |  [BOTÓN ATAQUE (X/K)]: Cambiar / Personalizar";
 
         }
 
@@ -3871,27 +2980,8 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
                         case 0: // Nombre
 
-                            if (isEditingName && p == editingPlayerIndex)
-
-                            {
-
-                                string cursor = (Time.unscaledTime % 0.8f < 0.4f) ? "_" : " ";
-
-                                vTxt.color = new Color(1f, 0.95f, 0.40f, 1f);
-
-                                vTxt.text = "> " + editingBuffer + cursor;
-
-                            }
-
-                            else
-
-                            {
-
-                                vTxt.color = Color.white;
-
-                                vTxt.text = prefix + CoopGameConfig.Slots[p].Name + (CoopGameConfig.IsRemoteSlot(p) ? "  (lo decide el jugador online)" : "");
-
-                            }
+                            vTxt.color = Color.white;
+                            vTxt.text = prefix + CoopGameConfig.Slots[p].Name + (CoopGameConfig.IsRemoteSlot(p) ? "  (lo decide el jugador online)" : "");
 
                             break;
 

@@ -182,6 +182,8 @@ internal static class Player2HudFadeSync
 
     private static void HideVanillaRightPartIn3Plus()
     {
+        // Online client: this PC's own P1 keeps its vanilla tears; no remote widget replaces them here.
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient) return;
         if (CoopGameConfig.IsHudLayout3Plus)
         {
             GameplayWidget gw = Core.UI?.GameplayUI;
@@ -276,6 +278,8 @@ internal static class UIController_HudMenuOcclusion_Patch
         {
             Player2HudFadeSync.RefreshMenuOcclusion();
             CoopPurgeHUD.Tick();
+            if (MultiPlayer.CoopNetworkManager.IsOnlineClient) Player2PurgePoints.Tick();
+            CoopPlayers.TickGuestHudRetry();
         }
         catch (System.Exception ex)
         {

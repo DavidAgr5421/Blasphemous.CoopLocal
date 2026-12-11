@@ -105,6 +105,19 @@ public static class OnlineLocalPlayers
         }
     }
 
+    /// <summary>Defines the local players with the values each one chose on the customization screen (copies them).</summary>
+    public static void SetPlayers(IList<OnlineLocalPlayer> chosen)
+    {
+        players.Clear();
+        if (chosen == null) return;
+        int n = Math.Min(chosen.Count, Max);
+        for (int i = 0; i < n; i++)
+        {
+            OnlineLocalPlayer c = chosen[i];
+            players.Add(new OnlineLocalPlayer { Name = c.Name, ColorIndex = c.ColorIndex, SkinId = c.SkinId, Device = c.Device, Slot = -1 });
+        }
+    }
+
     /// <summary>Se queda solo con los primeros <paramref name="accepted"/> jugadores (el anfitrión pudo no tener sitio para todos).</summary>
     public static void TrimTo(int accepted)
     {

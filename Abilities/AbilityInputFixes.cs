@@ -327,6 +327,31 @@ internal static class GroundUpwardAttackBehaviour_FixSkippedInit_P2_Patch
     }
 }
 
+// Round 96: OnStateUpdate dereferences _swordAnimatorInyector, which vanilla only sets inside its OnStateEnter
+// "_penitent == null" guard. When that guard is skipped and the Postfix above cannot recover the sword (no guest owner,
+// or no PenitentSword yet), every update throws NullReferenceException. The puppet gate already skips OnStateUpdate for
+// puppet animators, so this only covers the remaining non-puppet case: skip the update instead of crashing, log once.
+[HarmonyPatch(typeof(GroundUpwardAttackBehaviour), "OnStateUpdate", new Type[] { typeof(Animator), typeof(AnimatorStateInfo), typeof(int) })]
+internal static class GroundUpwardAttackBehaviour_SkipUninitialisedUpdate_Patch
+{
+    private static readonly FieldInfo SwordAnimatorInyectorField = Reflect.Field(typeof(GroundUpwardAttackBehaviour), "_swordAnimatorInyector");
+    private static bool _logged;
+
+    private static bool Prefix(GroundUpwardAttackBehaviour __instance)
+    {
+        if (SwordAnimatorInyectorField.GetValue(__instance) != null)
+        {
+            return true;
+        }
+        if (!_logged)
+        {
+            _logged = true;
+            Blasphemous.ModdingAPI.ModLog.Error("[UpwardAttack] OnStateUpdate skipped: _swordAnimatorInyector is not initialised for this animator", Main.CoopLocal);
+        }
+        return false;
+    }
+}
+
 // Round 50: AirUpwardAttackBehaviour has the exact same bundled-init shape the batch patch above
 // is known to break (see round 45 comment) - `if (_penitent == null) { _penitent = ...;
 // _defaultAttackAreaOffset = ...; _defaultAttackAreaSize = ...; }` - but unlike

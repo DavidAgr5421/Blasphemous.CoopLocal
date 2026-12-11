@@ -108,16 +108,32 @@ internal static class HurtSubStateBehaviour_OnStateEnter_Patch
 // _penitent.MotionLerper, etc. on *P1*, not on P2 - even though the underlying life-number
 // reduction (Entity.Damage, via PenitentDamageArea.RaiseDamageEvent) is correctly per-instance and
 // already only affects the player who was actually hit.
+// Client NRE (online): the client blocks all vanilla damage, so the local Penitent's DamageArea.LastHit is never set.
+// The vanilla body reads LastHit.AttackingEntity unguarded, so it throws when the client plays the Hurt state
+// (CoopClientMovement.PlayLocalHurt). The visual hurt still plays from the animator; the body is skipped when it would throw.
 [HarmonyPatch(typeof(GroundHurtBehaviour), "OnStateEnter")]
 internal static class GroundHurtBehaviour_OnStateEnter_Patch
 {
-    private static void Prefix(Animator animator, ref Penitent ____penitent)
+    private static bool Prefix(Animator animator, ref Penitent ____penitent)
     {
         Penitent owner = PenitentOwnerCache.Of(animator);
         if (owner != null)
         {
             ____penitent = owner;
         }
+
+        try
+        {
+            Penitent target = ____penitent != null ? ____penitent : (Core.Logic != null ? Core.Logic.Penitent : null);
+            // Hit is a struct: the null is its AttackingEntity (vanilla calls .transform on it unguarded).
+            if (target != null && target.DamageArea != null && target.DamageArea.LastHit.AttackingEntity != null) return true;
+        }
+        catch (System.Exception e)
+        {
+            SwallowedExceptions.Report(e, "GroundHurtBehaviour.guard");
+        }
+
+        return false; // no last hit to displace from: skip the vanilla body (visual hurt animation is unaffected)
     }
 }
 

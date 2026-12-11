@@ -18,5 +18,8 @@
     <Compile Include="..\Input\FrameEdge.cs" Link="Linked\FrameEdge.cs" />
     <Compile Include="..\MultiPlayer\CoopHandshake.cs" Link="Linked\CoopHandshake.cs" />
     <Compile Include="..\MultiPlayer\OnlineLocalPlayers.cs" Link="Linked\OnlineLocalPlayers.cs" />
+    <Compile Include="..\MultiPlayer\CoopSessionRoster.cs" Link="Linked\CoopSessionRoster.cs" />
+    <Compile Include="..\MultiPlayer\EnemyNetIds.cs" Link="Linked\EnemyNetIds.cs" />
+    <Compile Include="..\MultiPlayer\SnapshotInterpolator.cs" Link="Linked\SnapshotInterpolator.cs" />
   </ItemGroup>
 </Project>

@@ -178,13 +178,14 @@ internal sealed class CoopPlayerContext
         }
     }
 
-    /// <summary>Crea las barras de vida y fervor de este invitado (P2-P4).</summary>
-    public void EnsureGuestBars()
+    /// <summary>Crea las barras de vida y fervor de este invitado (P2-P4). Devuelve true si ambas existen tras la llamada.</summary>
+    public bool EnsureGuestBars()
     {
         Penitent p = Penitent;
-        if (!IsGuest || p == null) return;
-        CoopHealthBars.EnsureCreated(Index, p);
-        CoopFervourBars.EnsureCreated(Index, p);
+        if (!IsGuest || p == null) return false;
+        bool health = CoopHealthBars.EnsureCreated(Index, p);
+        bool fervour = CoopFervourBars.EnsureCreated(Index, p);
+        return health && fervour;
     }
 
     /// <summary>Destruye todo el HUD propio de este invitado (vida, fervor y monedas).</summary>
@@ -283,5 +284,73 @@ internal static class CoopPlayers
     internal static IEnumerable<CoopPlayerContext> ActiveGuests
     {
         get { foreach (var c in all) if (c.IsGuest && c.IsPresent) yield return c; }
+    }
+
+    // ---- Reintento de barras de invitados (vida vanilla aún no cargada al entrar en escena, o invitado que aparece después) ----
+    private const float GuestHudRetryInterval = 0.5f;
+    private static float nextGuestHudRetry;
+    private static readonly bool[] guestHudDeferred = new bool[4];
+    private const float GuestHudLogInterval = 1f;
+    private static float nextGuestHudLog;
+    private static readonly string[] lastGuestHudState = new string[4];
+
+    /// <summary>Once per second, logs each guest's HUD state, but only when it changed since the last log.</summary>
+    private static void LogGuestHudStateOnChange()
+    {
+        for (int i = 1; i < all.Length; i++)
+        {
+            CoopPlayerContext ctx = all[i];
+            HealthBarSlotInfo hb = CoopHealthBars.GetSlot(i);
+            CoopHealthBarDriver driver = hb != null && hb.InstanceRoot != null ? hb.InstanceRoot.GetComponent<CoopHealthBarDriver>() : null;
+            string state = (driver != null ? driver.DebugState() : "no-health-clone") + $" penitentNull={ctx.Penitent == null}";
+            if (state == lastGuestHudState[i]) continue;
+            lastGuestHudState[i] = state;
+            DashParryDebugLog.Log($"[CoopHudState] {ctx.Tag}: {state}");
+        }
+    }
+
+    /// <summary>
+    /// Host only, called from the UI update. Every 0.5 s, while a level runs, creates any health or fervour bar that a
+    /// present guest is missing. Logs once when creation is deferred and once when it succeeds.
+    /// </summary>
+    internal static void TickGuestHudRetry()
+    {
+        if (Time.unscaledTime < nextGuestHudRetry) return;
+        nextGuestHudRetry = Time.unscaledTime + GuestHudRetryInterval;
+        if (Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient) return;
+        if (Core.Logic == null || Core.Logic.Penitent == null || Core.Logic.IsMenuScene() || Core.Logic.IsAttrackScene()) return;
+
+        if (Time.unscaledTime >= nextGuestHudLog)
+        {
+            nextGuestHudLog = Time.unscaledTime + GuestHudLogInterval;
+            LogGuestHudStateOnChange();
+        }
+
+        foreach (CoopPlayerContext ctx in ActiveGuests)
+        {
+            int i = ctx.Index;
+            bool healthMissing = CoopHealthBars.GetSlot(i).InstanceRoot == null;
+            bool fervourMissing = CoopFervourBars.GetSlot(i).InstanceRoot == null;
+            if (!healthMissing && !fervourMissing)
+            {
+                guestHudDeferred[i] = false;
+                continue;
+            }
+
+            bool created = true;
+            if (healthMissing) created &= CoopHealthBars.EnsureCreated(i, ctx.Penitent);
+            if (fervourMissing) created &= CoopFervourBars.EnsureCreated(i, ctx.Penitent);
+
+            if (created)
+            {
+                DashParryDebugLog.Log($"[CoopHud] {ctx.Tag}: barras de vida/fervor creadas (reintento).");
+                guestHudDeferred[i] = false;
+            }
+            else if (!guestHudDeferred[i])
+            {
+                DashParryDebugLog.Log($"[CoopHud] {ctx.Tag}: creación de barras aplazada (vida vanilla o penitente aún no listos).");
+                guestHudDeferred[i] = true;
+            }
+        }
     }
 }

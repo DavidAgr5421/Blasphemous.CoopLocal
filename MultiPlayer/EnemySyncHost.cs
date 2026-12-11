@@ -70,6 +70,87 @@ internal static class EnemySyncHost
         }
     }
 
+    private static string _cloneDiagScene = "";
+    private static int _unregisteredClones;
+
+    /// <summary>
+    /// Host (and offline): CoopEnemyScaling created scaling clone #cloneIndex of original. Registers it under a
+    /// deterministic id derived from the original's net id so it is streamed like any other enemy, and (online host)
+    /// tells clients to mirror it.
+    /// </summary>
+    internal static void OnScalingCloneCreated(Enemy original, Enemy clone, int cloneIndex)
+    {
+        try
+        {
+            string scene = EnemySyncRegistry.GetCurrentSceneName();
+            if (scene != _cloneDiagScene) { _cloneDiagScene = scene; _unregisteredClones = 0; }
+
+            if (!EnemySyncRegistry.TryGetNetId(original, out uint origId))
+            {
+                _unregisteredClones++;
+                if (CoopNetworkManager.IsOnlineHost)
+                    DashParryDebugLog.LogOnce("EnemySync.cloneNoOrig." + scene + "." + original.name + "." + cloneIndex,
+                        $"[EnemySync] clone #{cloneIndex} of '{original.name}' not synced: original has no net id (scene-placed enemy)");
+                return;
+            }
+
+            uint cloneId = EnemySyncRegistry.RegisterClone(clone, origId, cloneIndex);
+            if (cloneId == 0)
+            {
+                _unregisteredClones++;
+                Blasphemous.ModdingAPI.ModLog.Warn($"[EnemySync] clone #{cloneIndex} of {origId} '{original.name}': id collision, not synced", Main.CoopLocal);
+                return;
+            }
+
+            if (!CoopNetworkManager.IsOnlineHost) return;
+            Vector3 p = clone.transform.position;
+            byte[] packet = EnemyCloneCodec.Serialize(new EnemySpawnCloneData
+            {
+                SceneHash = EnemySyncRegistry.SceneHash16(),
+                Clones = new[] { new EnemySpawnCloneEntry { OrigNetId = origId, CloneIndex = (byte)cloneIndex, CloneNetId = cloneId, X = p.x, Y = p.y } }
+            });
+            foreach (CSteamID id in CoopNetworkManager.ConnectedClientIds())
+                CoopNetworkManager.SendPacket(id, packet, CoopNetworkManager.CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
+        }
+        catch (Exception ex)
+        {
+            Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] OnScalingCloneCreated failed: {ex.Message}", Main.CoopLocal);
+        }
+    }
+
+    /// <summary>Late joiner / SceneReady: send every live clone so the client can mirror it before the FullSync.</summary>
+    private static int SendClonesTo(CSteamID target, ushort sceneHash)
+    {
+        var list = new List<EnemySpawnCloneEntry>();
+        foreach (var reg in EnemySyncRegistry.GetAll())
+        {
+            if (!reg.IsClone || reg.Enemy == null) continue;
+            bool dead = false;
+            try { dead = reg.Enemy.Status.Dead; } catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncHost.cs:SendClonesTo"); }
+            if (dead) continue;
+            Vector3 p = reg.Enemy.transform.position;
+            list.Add(new EnemySpawnCloneEntry { OrigNetId = reg.OrigNetId, CloneIndex = (byte)reg.CloneIndex, CloneNetId = reg.NetId, X = p.x, Y = p.y });
+        }
+        if (list.Count == 0) return 0;
+        byte[] packet = EnemyCloneCodec.Serialize(new EnemySpawnCloneData { SceneHash = sceneHash, Clones = list.ToArray() });
+        CoopNetworkManager.SendPacket(target, packet, CoopNetworkManager.CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
+        return list.Count;
+    }
+
+    private static int CountUnregisteredInScene()
+    {
+        try
+        {
+            var registered = new HashSet<Enemy>();
+            foreach (var reg in EnemySyncRegistry.GetAll()) if (reg.Enemy != null) registered.Add(reg.Enemy);
+            int count = 0;
+            foreach (Enemy en in UnityEngine.Object.FindObjectsOfType<Enemy>())
+                if (en != null && !registered.Contains(en)) count++;
+            return count;
+        }
+        catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncHost.cs:CountUnregistered"); return -1; }
+    }
+
     private static void EnsureDeathSubscribed()
     {
         if (_deathSubscribed) return;
@@ -130,8 +211,14 @@ internal static class EnemySyncHost
     {
         EnsureDeathSubscribed();
         TickUnregisteredDiag();
+        EnemySyncDynamic.HostTick();
+        EnemySyncBossParts.HostTick();
+        EnemySyncAttacks.HostTick();
+        EnemySyncAttacksAudio.HostTick();
         if (Time.time < _nextBroadcast) return;
-        _nextBroadcast = Time.time + BroadcastInterval;
+        // Accumulator: keeps the broadcast cadence at BroadcastInterval instead of quantizing to the frame rate.
+        _nextBroadcast += BroadcastInterval;
+        if (Time.time - _nextBroadcast > BroadcastInterval) _nextBroadcast = Time.time;
 
         if (EnemySyncRegistry.Count == 0) return;
 
@@ -155,7 +242,7 @@ internal static class EnemySyncHost
             if (enemy == null || !enemy.gameObject.activeInHierarchy) continue;
 
             Vector3 p = enemy.transform.position;
-            if (!InRange(p)) continue;
+            if (!reg.IsBoss && !InRange(p)) continue; // bosses are always streamed (big arenas, boss bar)
 
             EnemyStateEntry e = BuildEntry(reg.NetId, enemy, p);
 
@@ -302,13 +389,17 @@ internal static class EnemySyncHost
             {
                 Vector3 p = enemy.transform.position;
                 x = p.x; y = p.y;
-                try
-                {
-                    float life = enemy.Stats.Life.Current;
-                    alive = !enemy.Status.Dead && life > 0f;
-                    hp = ClampHp(life);
-                }
-                catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncHost.cs:253"); }
+                // Unreadable stats must not report a living enemy as dead (the client would hide it for good).
+                float life = 1f;
+                bool dead = false;
+                try { life = enemy.Stats.Life.Current; hp = ClampHp(life); }
+                catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncHost.cs:FullSyncLife"); }
+                try { dead = enemy.Status.Dead; }
+                catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncHost.cs:FullSyncDead"); }
+                alive = !dead && life > 0f;
+                // Inactive scene-placed / runtime enemy (e.g. a boss waiting for its fight): leave it out so the
+                // client keeps it hidden but alive; the state stream shows it once the host activates it.
+                if (alive && (reg.IsScenePlaced || reg.IsDynamic) && !enemy.gameObject.activeInHierarchy) continue;
             }
             else
             {
@@ -328,7 +419,13 @@ internal static class EnemySyncHost
             + (missing.Count > 0 ? " missingIds=[" + JoinIds(missing) + "]" : "")
             + (extra.Count > 0 ? " extraIds=[" + JoinIds(extra) + "]" : ""), Main.CoopLocal);
 
-        // Single reliable packet (Steam allows up to 1 MB); not chunked so the client can treat absence as "deactivate".
+        int clonesSent = SendClonesTo(sender, hostHash); // same reliable channel: clones exist before the FullSync lands
+        int dynamicSent = EnemySyncDynamic.SendLiveTo(sender, hostHash); // runtime enemies too
+        Blasphemous.ModdingAPI.ModLog.Info(
+            $"[EnemySync] FullSync summary scene='{EnemySyncRegistry.GetCurrentSceneName()}' registered={EnemySyncRegistry.Count - EnemySyncRegistry.CloneCount} scene-placed={EnemySyncRegistry.ScenePlacedCount} clones={EnemySyncRegistry.CloneCount} (sent {clonesSent}) dynamic-live-sent={dynamicSent} {EnemySyncDynamic.StatsText} unregistered-in-scene={CountUnregisteredInScene()} unregistered-clones={(_cloneDiagScene == EnemySyncRegistry.GetCurrentSceneName() ? _unregisteredClones : 0)}",
+            Main.CoopLocal);
+
+        // Single reliable packet (Steam allows up to 1 MB); not chunked so the client can treat absence as "hide".
         byte[] packet = CoopNetworkProtocol.SerializeEnemyFullSync(new EnemyFullSyncData
         {
             SceneHash = hostHash,

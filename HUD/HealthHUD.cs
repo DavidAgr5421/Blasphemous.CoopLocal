@@ -72,7 +72,7 @@ internal static class CoopHealthBars
         {
             if (originalCache == null)
             {
-                originalCache = UnityEngine.Object.FindObjectOfType<PlayerHealth>();
+                originalCache = FindVanillaHealth();
                 if (originalCache != null && !p1InitialPosRecorded)
                 {
                     var rect = P1HealthRect;
@@ -85,6 +85,16 @@ internal static class CoopHealthBars
             }
             return originalCache;
         }
+    }
+
+    // The vanilla bar, never one of the clones this mod made (a clone found first would be used as P1).
+    private static PlayerHealth FindVanillaHealth()
+    {
+        foreach (PlayerHealth candidate in UnityEngine.Object.FindObjectsOfType<PlayerHealth>())
+        {
+            if (!RemoteHudSource.IsCloneRoot(candidate.transform)) return candidate;
+        }
+        return null;
     }
 
     internal static RectTransform P1HealthRect
@@ -146,21 +156,29 @@ internal static class CoopHealthBars
         }
     }
 
+    /// <summary>Slot of a bar this mod cloned (slot 0 exists only on the online client); -1 for the vanilla P1 bar.</summary>
     internal static int GetSlotForInstance(PlayerHealth health)
     {
         if (health == null) return -1;
-        for (int i = 1; i < slots.Length; i++)
+        for (int i = 0; i < slots.Length; i++)
         {
             if (slots[i] != null && slots[i].Instance == health)
                 return i;
         }
-        if (health == OriginalHealth) return 0;
         return -1;
+    }
+
+    /// <summary>Full hierarchy path of a transform, for diagnostics.</summary>
+    internal static string HierarchyPath(Transform t)
+    {
+        string path = t.name;
+        for (Transform p = t.parent; p != null; p = p.parent) path = p.name + "/" + path;
+        return path;
     }
 
     internal static void BringToFrontAll()
     {
-        for (int i = 1; i < slots.Length; i++)
+        for (int i = 0; i < slots.Length; i++)
         {
             slots[i]?.BringToFront();
         }
@@ -168,7 +186,7 @@ internal static class CoopHealthBars
 
     internal static void SetVisibleAll(bool visible, bool instant = false)
     {
-        for (int i = 1; i < slots.Length; i++)
+        for (int i = 0; i < slots.Length; i++)
         {
             slots[i]?.SetVisible(visible, instant);
         }
@@ -176,7 +194,7 @@ internal static class CoopHealthBars
 
     internal static void DestroySlot(int slotIndex)
     {
-        if (slotIndex <= 0 || slotIndex >= slots.Length) return;
+        if (slotIndex < 0 || slotIndex >= slots.Length) return;
         HealthBarSlotInfo slot = slots[slotIndex];
         if (slot?.InstanceRoot != null)
         {
@@ -186,9 +204,88 @@ internal static class CoopHealthBars
         }
     }
 
-    internal static void EnsureCreated(int slotIndex, Penitent penitent)
+    private const string MarkerObjectName = "CoopRemoteMarker";
+
+    internal static bool IsLocalSlot(int slot)
     {
-        if (slotIndex <= 0 || slotIndex >= slots.Length) return;
+        int[] mine = Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.LocalAssignedSlots;
+        return mine != null && Array.IndexOf(mine, slot) >= 0;
+    }
+
+    /// <summary>
+    /// Placement index used for a bar's HUD position. On the online client, remote slots (host and guests)
+    /// are ranked in ascending slot order and take placements 1, 2, 3 so none lands on the vanilla P1 bar.
+    /// Host and local play keep the slot index unchanged.
+    /// </summary>
+    internal static int PlacementIndexFor(int slot)
+    {
+        if (!Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient || IsLocalSlot(slot)) return slot;
+        int rank = 0;
+        for (int i = 0; i < slot; i++)
+        {
+            if (!IsLocalSlot(i)) rank++;
+        }
+        return Mathf.Min(rank + 1, slots.Length - 1);
+    }
+
+    /// <summary>Marker word for a bar of a player that is not local to this PC: null means no marker.</summary>
+    internal static string MarkerWord(int slot)
+    {
+        if (Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient) return slot == 0 ? "[ANFITRIÓN]" : "[ONLINE]";
+        return CoopGameConfig.IsRemoteSlot(slot) ? "[ONLINE]" : null;
+    }
+
+    /// <summary>Writes "[MARKER] Name" in the slot's palette color (outline in the palette outline color).</summary>
+    internal static void ApplyMarkerStyle(Text label, Outline outline, int slot)
+    {
+        if (label == null) return;
+        string word = MarkerWord(slot);
+        if (word == null) return;
+        var cfg = CoopGameConfig.Slots[slot];
+        string name = string.IsNullOrEmpty(cfg.Name) ? ("P" + (slot + 1)) : cfg.Name;
+        var pal = CoopGameConfig.Palette[Mathf.Clamp(cfg.ColorIndex, 0, CoopGameConfig.Palette.Length - 1)];
+        string text = word + " " + name;
+        if (label.text != text) label.text = text;
+        label.color = pal.Color;
+        if (outline != null) outline.effectColor = pal.Outline;
+    }
+
+    private static void AddRemoteMarker(GameObject root, int slot)
+    {
+        if (MarkerWord(slot) == null) return;
+        var go = new GameObject(MarkerObjectName, typeof(RectTransform), typeof(Text), typeof(Outline));
+        go.transform.SetParent(root.transform, false);
+        var rect = (RectTransform)go.transform;
+        rect.anchorMin = new Vector2(0.5f, 0f);
+        rect.anchorMax = new Vector2(0.5f, 0f);
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = new Vector2(0f, -6f);
+        rect.sizeDelta = new Vector2(260f, 22f);
+        rect.localScale = Vector3.one;
+
+        Text label = go.GetComponent<Text>();
+        label.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        label.fontSize = 16;
+        label.fontStyle = FontStyle.Bold;
+        label.alignment = TextAnchor.UpperCenter;
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.verticalOverflow = VerticalWrapMode.Overflow;
+        label.raycastTarget = false;
+
+        Outline outline = go.GetComponent<Outline>();
+        outline.effectDistance = new Vector2(1.5f, -1.5f);
+        ApplyMarkerStyle(label, outline, slot);
+    }
+
+    /// <summary>
+    /// Creates the health bar of one slot. Returns false when nothing was created: the vanilla bar or the slot's penitent
+    /// is not ready yet (CoopPlayers.TickGuestHudRetry retries). Never binds a slot to Core.Logic.Penitent (P1).
+    /// </summary>
+    internal static bool EnsureCreated(int slotIndex, Penitent penitent)
+    {
+        if (slotIndex < 0 || slotIndex >= slots.Length) return false;
+        // Slot 0 (host P1) gets a clone only on the online client, where the vanilla bar shows this PC's own player.
+        if (slotIndex == 0 && !Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient) return false;
         HealthBarSlotInfo slot = slots[slotIndex];
 
         if (slot.InstanceRoot != null)
@@ -199,21 +296,8 @@ internal static class CoopHealthBars
         }
 
         PlayerHealth original = OriginalHealth;
-        if (original == null)
-        {
-            DashParryDebugLog.Log($"CoopHealthBars.EnsureCreated: cancelado para P{slotIndex + 1} - original={original != null}");
-            return;
-        }
-
-        if (penitent == null)
-        {
-            penitent = Core.Logic?.Penitent;
-            if (penitent == null)
-            {
-                DashParryDebugLog.Log($"CoopHealthBars.EnsureCreated: cancelado para P{slotIndex + 1} - penitent nulo");
-                return;
-            }
-        }
+        if (original == null) return false;
+        if (penitent == null) return false;
 
         Canvas canvas = original.GetComponentInParent<Canvas>();
         while (canvas != null && canvas.transform.parent != null)
@@ -235,6 +319,7 @@ internal static class CoopHealthBars
             new[] { typeof(PlayerHealth) });
         if (stripped > 0) DashParryDebugLog.Log($"[HudClone] Health P{slotIndex + 1}: eliminados {stripped} sub-árboles de fervor duplicados.");
         HudCloneCleaner.DumpOnce("Health CLONE (tras limpiar)", cloneObject.transform);
+        AddRemoteMarker(cloneObject, slotIndex); // added as the last child so GetDecorationRect still finds the original decoration first
         slot.InstanceRoot = cloneObject;
         slot.Instance = cloneObject.GetComponentInChildren<PlayerHealth>();
 
@@ -250,7 +335,7 @@ internal static class CoopHealthBars
         {
             bool is3Plus = CoopGameConfig.IsHudLayout3Plus;
             // Ancla, posición y escala salen del contexto del jugador (layout guardado + modo 2P / 3-4P).
-            CoopPlayerContext.HudPlacement placement = CoopPlayers.Get(slotIndex).GetHudPlacement(CoopPlayerContext.HudElement.Health, is3Plus);
+            CoopPlayerContext.HudPlacement placement = CoopPlayers.Get(PlacementIndexFor(slotIndex)).GetHudPlacement(CoopPlayerContext.HudElement.Health, is3Plus);
             rect.anchorMin = placement.Anchor;
             rect.anchorMax = placement.Anchor;
             rect.pivot = placement.Anchor;
@@ -280,6 +365,7 @@ internal static class CoopHealthBars
             var driver = cloneObject.GetComponent<CoopHealthBarDriver>();
             if (driver == null) driver = cloneObject.AddComponent<CoopHealthBarDriver>();
             driver.Init(slotIndex, slot.Instance);
+            driver.SetMarker(cloneObject.transform.Find(MarkerObjectName)?.GetComponent<Text>());
 
             if (CalculateHealthBarSizeMethod != null) CalculateHealthBarSizeMethod.Invoke(slot.Instance, null);
             if (CalculateHealthBarMethod != null) CalculateHealthBarMethod.Invoke(slot.Instance, null);
@@ -288,15 +374,32 @@ internal static class CoopHealthBars
             // Asegurar que la barra de vida y de pérdida comiencen 100% llenas de forma inmediata
             FieldInfo hField = Reflect.Field(typeof(PlayerHealth), "health");
             FieldInfo lField = Reflect.Field(typeof(PlayerHealth), "loss");
-            float targetRatio = (penitent.Stats?.Life != null && penitent.Stats.Life.Final > 0f)
-                ? (penitent.Stats.Life.Current / penitent.Stats.Life.Final)
-                : 1f;
+            float targetRatio = 1f;
+            if (RemoteHudSource.UsesHostVitals)
+            {
+                if (RemoteHudSource.TryLife(slotIndex, out float curLife, out float maxLife) && maxLife > 0f) targetRatio = curLife / maxLife;
+            }
+            else if (penitent.Stats?.Life != null && penitent.Stats.Life.Final > 0f)
+            {
+                targetRatio = penitent.Stats.Life.Current / penitent.Stats.Life.Final;
+            }
 
             Image hImg = hField?.GetValue(slot.Instance) as Image;
             Image lImg = lField?.GetValue(slot.Instance) as Image;
             if (hImg != null) hImg.fillAmount = targetRatio;
             if (lImg != null) lImg.fillAmount = targetRatio;
         }
+
+        // Bars start transparent (PrepareHidden). The fade sync only reveals on a visibility change, so a bar created
+        // after the last change would stay invisible: reveal it now when the vanilla HUD is already showing.
+        if (Player2HudFadeSync.ShouldP2HudBeVisible()) slot.SetVisible(true, instant: true);
+
+        CanvasGroup rootGroup = cloneObject.GetComponent<CanvasGroup>();
+        float rootAlpha = rootGroup != null ? rootGroup.alpha : -1f;
+        string canvasName = canvas != null ? canvas.name : "none";
+        bool penitentIsRegistry = penitent == CoopPlayerRegistry.GetPenitent(slotIndex);
+        DashParryDebugLog.Log($"[HudClone] Health P{slotIndex + 1} recreated: path={HierarchyPath(cloneObject.transform)}, canvas={canvasName}, alpha={rootAlpha:0.00}, penitentIsRegistry={penitentIsRegistry}");
+        return true;
     }
 }
 
@@ -315,6 +418,37 @@ internal sealed class CoopHealthBarDriver : MonoBehaviour
     private Image lossImg;
     private float lossHoldTimer;
     private float lastTarget = 1f;
+    private Text marker;
+    private string lastMarkerWord = "";
+    private string lastMarkerName = "";
+
+    internal void SetMarker(Text label)
+    {
+        marker = label;
+        lastMarkerWord = "";
+        lastMarkerName = "";
+    }
+
+    /// <summary>Keeps the marker text in step with the slot's name (cosmetics can arrive after the bar).</summary>
+    private void RefreshMarker()
+    {
+        if (marker == null) return;
+        string word = CoopHealthBars.MarkerWord(slotIndex);
+        string name = CoopGameConfig.Slots[slotIndex].Name;
+        if (word == lastMarkerWord && name == lastMarkerName) return;
+        lastMarkerWord = word;
+        lastMarkerName = name;
+        CoopHealthBars.ApplyMarkerStyle(marker, marker.GetComponent<Outline>(), slotIndex);
+    }
+
+    /// <summary>Compact state (fill, alpha, active) for the host's per-second HUD diagnostics.</summary>
+    internal string DebugState()
+    {
+        CanvasGroup group = GetComponent<CanvasGroup>();
+        float alpha = group != null ? group.alpha : -1f;
+        float fill = healthImg != null ? healthImg.fillAmount : -1f;
+        return $"fill={fill:0.00} alpha={alpha:0.00} active={gameObject.activeInHierarchy}";
+    }
 
     internal void Init(int slot, PlayerHealth instance)
     {
@@ -342,14 +476,29 @@ internal sealed class CoopHealthBarDriver : MonoBehaviour
     private void LateUpdate()
     {
         if (health == null || healthImg == null) return;
-        Penitent p = CoopPlayerRegistry.GetPenitent(slotIndex);
-        if (p == null || p.Stats == null || p.Stats.Life == null || p.Stats.Life.Final <= 0f) return;
+        float target;
+        if (RemoteHudSource.UsesHostVitals)
+        {
+            // Online client: a remote player has no local Penitent; its bar follows the host's vitals (ClientVitals).
+            // Visibility is left to Player2HudFadeSync, the same controller that shows the host's guest bars.
+            if (!RemoteHudSource.TryLife(slotIndex, out float cur, out float max) || max <= 0f) return;
+            target = Mathf.Clamp01(cur / max);
+            RefreshMarker();
+            if (!health.enabled) health.enabled = true;
+            if (!healthImg.enabled) healthImg.enabled = true;
+            if (lossImg != null && !lossImg.enabled) lossImg.enabled = true;
+        }
+        else
+        {
+            Penitent p = CoopPlayerRegistry.GetPenitent(slotIndex);
+            if (p == null || p.Stats == null || p.Stats.Life == null || p.Stats.Life.Final <= 0f) return;
 
-        if (!health.enabled) health.enabled = true;
-        if (!healthImg.enabled) healthImg.enabled = true;
-        if (lossImg != null && !lossImg.enabled) lossImg.enabled = true;
+            if (!health.enabled) health.enabled = true;
+            if (!healthImg.enabled) healthImg.enabled = true;
+            if (lossImg != null && !lossImg.enabled) lossImg.enabled = true;
 
-        float target = Mathf.Clamp01(p.Stats.Life.Current / p.Stats.Life.Final);
+            target = Mathf.Clamp01(p.Stats.Life.Current / p.Stats.Life.Final);
+        }
         float dt = Time.unscaledDeltaTime;
 
         // Vida: baja rápido, sube rápido.
@@ -423,13 +572,12 @@ internal static class PlayerHealth_BarTarget_P2_Patch
     private static void Postfix(PlayerHealth __instance, ref float __result)
     {
         int slot = CoopHealthBars.GetSlotForInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return;
         }
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        __result = (p != null && p.Stats != null && p.Stats.Life != null && p.Stats.Life.Final > 0f)
-            ? (p.Stats.Life.Current / p.Stats.Life.Final)
+        __result = (RemoteHudSource.TryLife(slot, out float current, out float final) && final > 0f)
+            ? (current / final)
             : 0f;
     }
 }
@@ -448,17 +596,15 @@ internal static class PlayerHealth_CalculateHealthBarSize_P2_Patch
     private static bool Prefix(PlayerHealth __instance)
     {
         int slot = CoopHealthBars.GetSlotForInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return true;
         }
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        if (p == null || p.Stats == null || p.Stats.Life == null)
+        if (!RemoteHudSource.TryLife(slot, out _, out float final))
         {
             return false;
         }
 
-        float final = p.Stats.Life.Final;
         float lastBarWidth = (float)LastBarWidthField.GetValue(__instance);
         if (final == lastBarWidth)
         {
@@ -493,17 +639,16 @@ internal static class PlayerHealth_CalculateLossBar_P2_Patch
     private static bool Prefix(PlayerHealth __instance)
     {
         int slot = CoopHealthBars.GetSlotForInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return true;
         }
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        if (p == null || p.Stats == null || p.Stats.Life == null)
+        if (!RemoteHudSource.TryLife(slot, out float current, out float max))
         {
             return false;
         }
 
-        float target = p.Stats.Life.Current / p.Stats.Life.Final;
+        float target = current / max;
         Image loss = (Image)LossField.GetValue(__instance);
         if (loss != null && !Mathf.Approximately(loss.fillAmount, target))
         {
@@ -529,17 +674,16 @@ internal static class PlayerHealth_CalculateHealthBar_P2_Patch
     private static bool Prefix(PlayerHealth __instance)
     {
         int slot = CoopHealthBars.GetSlotForInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return true;
         }
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        if (p == null || p.Stats == null || p.Stats.Life == null)
+        if (!RemoteHudSource.TryLife(slot, out float current, out float max))
         {
             return false;
         }
 
-        float target = p.Stats.Life.Current / p.Stats.Life.Final;
+        float target = current / max;
         Image health = (Image)HealthField.GetValue(__instance);
         if (health != null && !Mathf.Approximately(health.fillAmount, target))
         {

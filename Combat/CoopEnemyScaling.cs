@@ -526,6 +526,19 @@ public static class CoopEnemyScaling
         }
     }
 
+    /// <summary>Removes persistence components from a clone so its death never overwrites the room's saved state.</summary>
+    internal static void StripPersistence(GameObject cloneObj)
+    {
+        foreach (var p in cloneObj.GetComponentsInChildren<PersistentObject>(true))
+        {
+            UnityEngine.Object.Destroy(p);
+        }
+        foreach (var pe in cloneObj.GetComponentsInChildren<Gameplay.GameControllers.Enemies.Framework.Persistence.PersistentEnemy>(true))
+        {
+            UnityEngine.Object.Destroy(pe);
+        }
+    }
+
     private static void CloneRegularEnemy(Enemy original, int cloneIndex)
     {
         try
@@ -534,14 +547,7 @@ public static class CoopEnemyScaling
             cloneObj.name = original.name + $"_CoopClone_{cloneIndex}";
 
             // Desvincular de persistencia para no sobreescribir el estado de la sala al morir
-            foreach (var p in cloneObj.GetComponentsInChildren<PersistentObject>(true))
-            {
-                UnityEngine.Object.Destroy(p);
-            }
-            foreach (var pe in cloneObj.GetComponentsInChildren<Gameplay.GameControllers.Enemies.Framework.Persistence.PersistentEnemy>(true))
-            {
-                UnityEngine.Object.Destroy(pe);
-            }
+            StripPersistence(cloneObj);
 
             // Marcar con tags para no re-clonar ni re-escalar
             cloneObj.AddComponent<CoopClonedEnemyTag>();
@@ -574,6 +580,9 @@ public static class CoopEnemyScaling
                         cloneEnemy.Stats.Life.SetToCurrentMax();
                     }
                 }
+
+                // Online host: give the clone a deterministic net id and stream it to clients.
+                Blasphemous.CoopLocal.MultiPlayer.EnemySyncHost.OnScalingCloneCreated(original, cloneEnemy, cloneIndex);
             }
         }
         catch (Exception ex)

@@ -99,6 +99,47 @@ internal static class IdleAnimatonBehaviour_OnStateExit_Patch
     }
 }
 
+// PenitentMoveAnimations.GetStepDust is an animation event. When a level unloads, the event can fire after the
+// step dust spawner has been destroyed, and the vanilla StepDustSpawner.GetStepDust then throws a NullReferenceException.
+// The guard skips the event when the spawner is missing or a level change is in progress. Dust is cosmetic, so skipping is safe.
+// The owning type is resolved at runtime from Penitent.PenitentMoveAnimations, so no namespace is needed at compile time.
+[HarmonyPatch]
+internal static class PenitentMoveAnimations_GetStepDust_Guard
+{
+    private static MethodInfo stepDustSpawnerGetter;
+
+    private static MethodBase TargetMethod()
+    {
+        PropertyInfo animations = Reflect.Property(typeof(Penitent), "PenitentMoveAnimations");
+        if (animations == null) return null;
+        stepDustSpawnerGetter = Reflect.PropertyGetter(animations.PropertyType, "StepDustSpawner");
+        return Reflect.Method(animations.PropertyType, "GetStepDust");
+    }
+
+    private static bool Prefix(object __instance)
+    {
+        try
+        {
+            if (__instance == null) return false;
+            if (Core.LevelManager == null || Core.LevelManager.InsideChangeLevel) return false;
+            if (stepDustSpawnerGetter == null) return true;
+
+            object spawner = stepDustSpawnerGetter.Invoke(__instance, null);
+            if (spawner == null) return false;
+
+            // A destroyed Unity object still compares non-null as a reference, so test it through the Unity overload.
+            UnityEngine.Object unityObject = spawner as UnityEngine.Object;
+            if (unityObject != null) return true;
+            return !(spawner is UnityEngine.Object);
+        }
+        catch (Exception e)
+        {
+            SwallowedExceptions.Report(e, "PenitentMoveAnimations.GetStepDust guard");
+            return false;
+        }
+    }
+}
+
 [HarmonyPatch(typeof(MoveAnimationBehaviour), "OnStateEnter")]
 internal static class MoveAnimationBehaviour_OnStateEnter_Patch
 {

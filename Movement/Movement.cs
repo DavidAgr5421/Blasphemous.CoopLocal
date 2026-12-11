@@ -454,6 +454,18 @@ internal static class PlatformCharacterInput_Update_Patch
         bool rawDashKeyDown = Player2Input.GetDashDown(slotIndex);
         bool dash = !blocked && rawDashKeyDown;
 
+        // Client-owned guest (host side): its movement comes from the client's report, so the movement inputs below are
+        // neutral and the movement fixups (dash force-stop, facing) are skipped. Attack / dash / attack-hold stay forwarded.
+        bool clientDriven = MultiPlayer.CoopClientMovement.HostSkipsMovementFixup(____penitent);
+        if (clientDriven)
+        {
+            left = false;
+            right = false;
+            jump = false;
+            crouch = false;
+            attackUp = false;
+        }
+
         // Ronda 91: Si el jugador tiene IS_IDLE_MODE activo en el Animator y pulsa cualquier accion o movimiento,
         // cancelamos inmediatamente IS_IDLE_MODE y forzamos Animator.Play("Idle") para que la accion (ataque, salto, dash, movimiento)
         // se ejecute sin ninguna perdida de fotogramas ni bloqueos.
@@ -569,7 +581,7 @@ internal static class PlatformCharacterInput_Update_Patch
             controller.SetActionState(eControllerActions.Left, canMove && left);
             controller.SetActionState(eControllerActions.Right, canMove && right);
         }
-        else if (____penitent.Dash != null)
+        else if (____penitent.Dash != null && !clientDriven)
         {
             if (isMenuBlocked || !____penitent.Dash.Casting)
             {
@@ -737,7 +749,7 @@ internal static class PlatformCharacterInput_Update_Patch
         {
             guestFacing[slotIndex] = EntityOrientation.Right;
         }
-        ____penitent.SetOrientation(guestFacing[slotIndex]);
+        if (!clientDriven) ____penitent.SetOrientation(guestFacing[slotIndex]);
     }
 }
 

@@ -1,7 +1,7 @@
 # Prepara el paquete para usuarios: dist\BlasphemousCoopLocal.zip (instaladores + payload), dist\payload y dist\deps (para Inno Setup).
 # dist\deps contiene BepInEx (Modding Tools oficiales) y el Modding API descargados ahora, para que el setup.exe instale todo sin internet.
 # Uso: powershell -ExecutionPolicy Bypass -File installer\make-release.ps1 [-Version 1.0.0]
-param([string]$Version = "1.0.2")
+param([string]$Version = "1.0.0")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
