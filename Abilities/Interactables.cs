@@ -31,7 +31,13 @@ internal static class Interactable_PlayerInRange_Coop_Patch
     {
         if (__instance == null) return;
 
-        if (!__result && Interactable_InteractionTriggered_Patch.IsAnyPlayerNearInteractable(__instance))
+        // Doors use their real sensor area (vanilla narrows it to <= 0.75 wide), never the 2.8 radius: a door sitting
+        // just behind a closed gate or wall would otherwise fire from the near side, letting players walk/dash "through" it.
+        if (__instance is Door)
+        {
+            if (!__result && InteractableSensors.IsAnyLivingPlayerInSensors(__instance)) __result = true;
+        }
+        else if (!__result && Interactable_InteractionTriggered_Patch.IsAnyPlayerNearInteractable(__instance))
         {
             __result = true;
         }
@@ -299,9 +305,14 @@ internal static class Interactable_Use_Coop_Patch
         if (__instance is Execution || __instance is FakeExecution) return true; // Executions handle their own Coroutines
         if (__instance is PrieDieu || __instance is Altar) return true; // PrieDieu/Altar handle their own Use() & BeingUsed
 
+        // One use at a time per object: a second press before the animation sets BeingUsed must not start another run.
+        // A coroutine stopped by Unity (object disabled) never runs its finally block, so stale entries expire.
+        if (Running.TryGetValue(__instance, out float since) && Time.unscaledTime - since < 30f) return false;
         __instance.StartCoroutine(CoopUseRoutine(__instance));
         return false;
     }
+
+    private static readonly Dictionary<Interactable, float> Running = new Dictionary<Interactable, float>();
 
     public static IEnumerator CoopUseRoutine(Interactable interactable)
     {
@@ -313,6 +324,21 @@ internal static class Interactable_Use_Coop_Patch
         {
             yield break;
         }
+
+        Running[interactable] = Time.unscaledTime;
+        try
+        {
+            IEnumerator body = UseBody(interactable, user);
+            while (body.MoveNext()) yield return body.Current;
+        }
+        finally
+        {
+            Running.Remove(interactable);
+        }
+    }
+
+    private static IEnumerator UseBody(Interactable interactable, Penitent user)
+    {
 
         if (InteractableAccess.GetRepositionBeforeInteract(interactable) && user != null)
         {
@@ -333,6 +359,9 @@ internal static class Interactable_Use_Coop_Patch
                 Transform wp = InteractableAccess.GetWaypoint(interactable) ?? interactable.transform;
                 user.transform.position = new Vector3(wp.position.x, user.transform.position.y, user.transform.position.z);
                 user.PlatformCharacterController?.ResetPreviousPosition();
+                // Vanilla raises SInteractionStarted when P1's driven walk stops; a guest is placed instantly, so raise it now
+                // (PlayMaker listeners such as the Mea Culpa shrine wait for this event).
+                SafeRaiseSInteractionStarted(interactable);
             }
         }
 
@@ -355,23 +384,11 @@ internal static class Interactable_Use_Coop_Patch
             Debug.LogWarning($"[InteractableCoop] OnUse exception: {ex.Message}");
         }
 
+        // Run the object's own OnUse like vanilla UseCorroutine does (yield return StartCoroutine(OnUse())). It plays the
+        // pickup / shrine animation whose events set BeingUsed and Consumed; never forcing Consumed keeps reusable objects reusable.
         if (onUseEnum != null)
         {
-            float startTime = Time.time;
-            while (!interactable.Consumed && (Time.time - startTime < 3.0f))
-            {
-                yield return null;
-            }
-            if (!interactable.Consumed)
-            {
-                interactable.Consumed = true;
-                interactable.SendMessage("InteractionEnd", SendMessageOptions.DontRequireReceiver);
-            }
-        }
-        else
-        {
-            interactable.Consumed = true;
-            interactable.SendMessage("InteractionEnd", SendMessageOptions.DontRequireReceiver);
+            yield return interactable.StartCoroutine(onUseEnum);
         }
 
         // Sends OnUsePost, which triggers item addition to inventory & popup UI
@@ -1053,7 +1070,7 @@ internal static class Door_EnterTriggered_Coop_Patch
         {
             if (guest == null || guest.Status == null || guest.Status.Dead) continue;
             if (GlobalBlockerTracker.AnyGlobalBlocker(guest)) continue;
-            if (Vector2.Distance(guest.transform.position, __instance.transform.position) > 2.8f) continue;
+            if (!InteractableSensors.IsPenitentInSensors(__instance, guest)) continue;
 
             int slot = CoopPlayerRegistry.GetPlayerIndex(guest);
             if (slot > 0)
@@ -1171,53 +1188,102 @@ internal static class Interactable_OnEntityExit_Coop_Patch
     {
         if (entity != null && entity.CompareTag("Penitent"))
         {
-            if (IsAnyLivingPlayerInSensors(__instance))
+            if (InteractableSensors.IsAnyLivingPlayerInSensors(__instance))
             {
                 __instance.PlayerInRange = true;
             }
         }
     }
+}
 
-    private static bool IsAnyLivingPlayerInSensors(Interactable interactable)
+// Sensor-area checks for every player, mirroring what CollisionSensor detects (its layer mask, non-"Sensor" colliders).
+internal static class InteractableSensors
+{
+    private static readonly FieldInfo SensorsField = Reflect.Field(typeof(Interactable), "sensors");
+
+    // Collider lists per penitent, refreshed at most once a second (PlayerInRange is read every frame).
+    private static readonly Dictionary<int, KeyValuePair<float, Collider2D[]>> colliderCache = new Dictionary<int, KeyValuePair<float, Collider2D[]>>();
+
+    private static Collider2D[] CollidersOf(Penitent p)
+    {
+        int id = p.GetInstanceID();
+        float now = Time.unscaledTime;
+        if (colliderCache.TryGetValue(id, out var entry) && now - entry.Key < 1f && entry.Value != null) return entry.Value;
+        Collider2D[] cols = p.GetComponentsInChildren<Collider2D>();
+        colliderCache[id] = new KeyValuePair<float, Collider2D[]>(now, cols);
+        return cols;
+    }
+
+    internal static bool IsAnyLivingPlayerInSensors(Interactable interactable)
     {
         if (interactable == null) return false;
-        var sensorsField = Reflect.Field(typeof(Interactable), "sensors");
-        var sensors = sensorsField?.GetValue(interactable) as CollisionSensor[];
-        if (sensors == null || sensors.Length == 0) return false;
 
         Penitent p1 = Core.Logic?.Penitent;
         if (p1 != null && !p1.Status.Dead && !Player1DeathState.IsPendingRevive())
         {
-            if (IsPenitentInSensors(p1, sensors)) return true;
+            if (IsPenitentInSensors(interactable, p1)) return true;
         }
 
         foreach (var extra in CoopLocal.GetAllExtraPlayers())
         {
-            if (extra != null && !extra.Status.Dead)
+            if (extra != null && extra.Status != null && !extra.Status.Dead)
             {
                 int slot = CoopPlayerRegistry.GetPlayerIndex(extra);
                 if (slot > 0 && !Player2DeathState.IsPendingRevive(slot))
                 {
-                    if (IsPenitentInSensors(extra, sensors)) return true;
+                    if (IsPenitentInSensors(interactable, extra)) return true;
                 }
             }
         }
         return false;
     }
 
-    private static bool IsPenitentInSensors(Penitent p, CollisionSensor[] sensors)
+    internal static bool IsPenitentInSensors(Interactable interactable, Penitent p)
     {
-        Collider2D pCol = p.GetComponentInChildren<Collider2D>();
-        if (pCol == null) return false;
+        if (interactable == null || p == null) return false;
+        var sensors = SensorsField?.GetValue(interactable) as CollisionSensor[];
+        if (sensors == null || sensors.Length == 0) return false;
+        Collider2D[] cols = CollidersOf(p);
         for (int i = 0; i < sensors.Length; i++)
         {
-            if (sensors[i] == null) continue;
-            Collider2D sCol = sensors[i].GetComponent<Collider2D>();
-            if (sCol != null && sCol.bounds.Intersects(pCol.bounds))
+            CollisionSensor sensor = sensors[i];
+            if (sensor == null || !sensor.isActiveAndEnabled) continue;
+            Collider2D sCol = sensor.GetComponent<Collider2D>();
+            if (sCol == null || !sCol.enabled) continue;
+            Bounds sb = sCol.bounds;
+            int mask = sensor.sensorLayerDetection.value;
+            for (int c = 0; c < cols.Length; c++)
             {
-                return true;
+                Collider2D pc = cols[c];
+                if (pc == null || !pc.enabled || !pc.gameObject.activeInHierarchy) continue;
+                if ((mask & (1 << pc.gameObject.layer)) == 0 || pc.CompareTag("Sensor")) continue;
+                if (sb.Intersects(pc.bounds)) return true;
             }
         }
         return false;
+    }
+}
+
+// CustomInteraction.OnUse (e.g. the Mea Culpa skill shrine) always walks P1 to the spot with DrivePlayer. When a guest
+// interacts, the guest was already placed by CoopUseRoutine, so only the animator triggers run and P1 stays put.
+[HarmonyPatch(typeof(CustomInteraction), "OnUse")]
+internal static class CustomInteraction_OnUse_Guest_Patch
+{
+    private static readonly FieldInfo InteractableAnimatorField = Reflect.Field(typeof(Interactable), "interactableAnimator");
+    private static readonly FieldInfo InteractorAnimatorField = Reflect.Field(typeof(Interactable), "interactorAnimator");
+
+    private static bool Prefix(CustomInteraction __instance, ref IEnumerator __result)
+    {
+        Penitent user = Interactable_InteractionTriggered_Patch.LastInteractingPlayer;
+        if (user == null || user == Core.Logic?.Penitent) return true;
+        __result = GuestOnUse(__instance);
+        return false;
+    }
+
+    private static IEnumerator GuestOnUse(CustomInteraction ci)
+    {
+        (InteractableAnimatorField?.GetValue(ci) as Animator)?.SetTrigger("INTERACTED");
+        (InteractorAnimatorField?.GetValue(ci) as Animator)?.SetTrigger("INTERACTED");
+        yield return new WaitForEndOfFrame();
     }
 }
