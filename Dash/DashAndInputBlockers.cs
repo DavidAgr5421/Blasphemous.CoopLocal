@@ -357,6 +357,8 @@ internal static class DashBehaviour_BlockerTracking_OnStateEnter_Patch
     private static void Postfix(Animator animator)
     {
         Penitent owner = PenitentOwnerCache.Of(animator);
+        // Client-owned guest: the dash lock would only freeze the host's copy of a client-simulated player. Skipped.
+        if (MultiPlayer.CoopClientMovement.HostSkipsMovementFixup(owner)) return;
         PlayerLogicBlocker.SetBlocked(owner, true);
         SetActionStateWatchWindow.OpenIfPlayer2(owner);
         DashParryDebugLog.Log($"{DashParryDebugLog.Label(owner)} DASH lock ON (frame {Time.frameCount})");

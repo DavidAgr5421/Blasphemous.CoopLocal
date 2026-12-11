@@ -225,6 +225,7 @@ internal static class Penitent_OnEntityDead_P2Fix_Patch
         Penitent penitent = entity as Penitent;
         if (penitent != null && penitent == __instance)
         {
+            if (MultiPlayer.CoopClientMovement.IgnoreLocalDeath(penitent)) return false;
             PlayerDeathFixShared.EnableAbilitiesMethod?.Invoke(__instance, new object[] { false });
             PlayerDeathFixShared.EnableTraitsMethod?.Invoke(__instance, new object[] { false });
             if (__instance.DamageArea != null)
@@ -243,6 +244,16 @@ internal static class Penitent_OnEntityDead_P2Fix_Patch
             }
         }
         return false;
+    }
+}
+
+[HarmonyPatch(typeof(Penitent), "KillInstanteneously")]
+internal static class Penitent_KillInstanteneously_ClientSkip_Patch
+{
+    private static bool Prefix(Penitent __instance)
+    {
+        // Online client: instant kills (traps, abyss, hazards) never kill the local main player; the host decides.
+        return !MultiPlayer.CoopClientMovement.BlockLocalKill(__instance);
     }
 }
 
@@ -265,6 +276,12 @@ internal static class Penitent_OnUpdate_P2Death_Patch
         if (!isP1 && !isGuest)
         {
             return true;
+        }
+
+        // Online client: the main player's death is decided by the host. Revert the local death before any death state runs.
+        if (isP1 && MultiPlayer.CoopClientMovement.IgnoreLocalDeath(__instance))
+        {
+            return false;
         }
 
         __instance.Status.IsVisibleOnCamera = __instance.IsVisible();
@@ -309,6 +326,8 @@ internal static class Penitent_OnUpdate_P2Death_Patch
         }
 
         // --- TODOS LOS JUGADORES HAN MUERTO (Fin de partida / Game Over) ---
+        // Online client: game over belongs to the host; this PC never runs it.
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient) return false;
         if (!IsAllDeadEventLaunched)
         {
             IsAllDeadEventLaunched = true;
@@ -493,6 +512,12 @@ internal static class CheckTrap_AbyssTrapDamage_Patch
         if (PlayerDeathFixShared.IsRespawningAllPlayers) return false;
 
         Penitent penitent = __instance.EntityOwner as Penitent;
+        if (MultiPlayer.CoopClientMovement.IsLocalClientPenitent(penitent))
+        {
+            // Online client: the fall is not a death here. The local Penitent is frozen until the host reports its state.
+            MultiPlayer.CoopClientMovement.HoldLocalFall(penitent);
+            return false;
+        }
         if (penitent != null && PlayerDeathFixShared.AreAnyOtherPlayersAlive(penitent))
         {
             if (penitent.Stats.Life.Current > 0f)

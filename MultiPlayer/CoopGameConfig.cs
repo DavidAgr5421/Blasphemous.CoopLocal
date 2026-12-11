@@ -264,6 +264,31 @@ internal static class CoopGameConfig
     /// <summary>true si la ranura la controla un jugador online: él decide su nombre y skin (el host solo decide el color).</summary>
     public static bool IsRemoteSlot(int i) { return i > 0 && i < 4 && Slots[i].Device == CoopDeviceType.RemoteSteam; }
 
+    /// <summary>True on the host while an online guest is connected to slot <paramref name="i"/> (it owns its cosmetics).</summary>
+    public static bool IsConnectedRemoteSlot(int i) { return IsRemoteSlot(i) && Slots[i].IsOnlineConnected; }
+
+    /// <summary>Default skin for guests that did not send a valid one (always present in <see cref="AvailableSkins"/>).</summary>
+    public static string DefaultSkinId { get { return AvailableSkins[0].Id; } }
+
+    public const int MaxPlayerNameLength = 24;
+
+    /// <summary>True if <paramref name="skinId"/> is one of <see cref="AvailableSkins"/> (case-insensitive).</summary>
+    public static bool IsKnownSkin(string skinId)
+    {
+        if (string.IsNullOrEmpty(skinId)) return false;
+        for (int i = 0; i < AvailableSkins.Length; i++)
+            if (AvailableSkins[i].Id.Equals(skinId, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>Trims a player-provided name and caps it at <see cref="MaxPlayerNameLength"/>; empty input yields <paramref name="fallback"/>.</summary>
+    public static string SanitizePlayerName(string name, string fallback)
+    {
+        string n = (name ?? "").Trim();
+        if (n.Length > MaxPlayerNameLength) n = n.Substring(0, MaxPlayerNameLength);
+        return n.Length == 0 ? fallback : n;
+    }
+
     public static void AssignDevice(int playerIndex, CoopDeviceType device)
     {
         if (playerIndex < 0 || playerIndex >= Slots.Length) return;

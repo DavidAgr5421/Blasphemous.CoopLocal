@@ -15,7 +15,7 @@ namespace Blasphemous.CoopLocal.MultiPlayer;
 internal static class CoopGameSetupPatches
 {
     public static bool IsAnyCoopModalOpen =>
-        CoopGameSetupUI.IsOpen || CoopJoinLobbyUI.IsOpen || CoopMatchConfigUI.IsOpen;
+        CoopGameSetupUI.IsOpen || CoopJoinLobbyUI.IsOpen || CoopMatchConfigUI.IsOpen || CoopPrematchChoiceUI.IsOpen;
 
     internal static void RestoreSaveSlotsMenu(SelectSaveSlots instance, int capturedSlot)
     {
@@ -129,7 +129,8 @@ internal static class SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch
             {
                 // PARTIDA EXISTENTE -> Menú de configuración de partida ya creada
                 // (añadir/eliminar jugadores, alternar local/online con confirmación, verificar código de sala)
-                CoopMatchConfigUI.Show(
+                // Prematch choice first: keep the saved configuration or edit the local players, then the usual lobby.
+                Action showMatchConfig = () => CoopMatchConfigUI.Show(
                     slotIndex: capturedSlot,
                     slot: targetSlot,
                     onPlay: () =>
@@ -166,6 +167,7 @@ internal static class SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch
                         CoopGameSetupPatches.RestoreSaveSlotsMenu(instance, capturedSlot);
                     }
                 );
+                CoopPrematchChoiceUI.Show(capturedSlot, showMatchConfig, () => CoopGameSetupPatches.RestoreSaveSlotsMenu(instance, capturedSlot));
             }
             return false;
         }

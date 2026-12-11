@@ -23,6 +23,12 @@ public sealed class PlayerCoopData
     public string SkinId = "";
     public bool PendingRevive = false;
 
+    // Last online guest that used this slot (shown on the pre-match lobby card). Defaults keep older saves valid.
+    public bool HasLastOnline = false;
+    public string LastOnlineName = "";
+    public int LastOnlineColorIndex = 0;
+    public string LastOnlineSkinId = "";
+
     // --- Progresión / Atributos ---
     public bool HasStatsSnapshot = false;
     public float CurrentLife = 100f;
@@ -70,6 +76,10 @@ public sealed class PlayerCoopData
         }
 
         PendingRevive = false;
+        HasLastOnline = false;
+        LastOnlineName = "";
+        LastOnlineColorIndex = 0;
+        LastOnlineSkinId = "";
         HasStatsSnapshot = false;
         CurrentLife = 100f;
         CurrentFervour = 100f;
@@ -399,6 +409,14 @@ internal static class CoopSaveManager
         // Configuración de cada jugador
         for (int i = 0; i < 4; i++)
         {
+            // A connected online guest owns its name/color/skin (sent in the handshake or a cosmetics update):
+            // the host's saved per-slot data must not overwrite it on every scene change / guest spawn.
+            if (CoopGameConfig.IsConnectedRemoteSlot(i))
+            {
+                CoopGameConfig.IsCoopEnabled = true;
+                CoopGameConfig.PlayerCount = Mathf.Max(CoopGameConfig.PlayerCount, i + 1);
+                continue;
+            }
             var pData = data.GetPlayer(i);
             if (pData != null && i < CoopGameConfig.Slots.Length)
             {
@@ -431,12 +449,34 @@ internal static class CoopSaveManager
             var pData = data.GetPlayer(i);
             if (i < CoopGameConfig.Slots.Length)
             {
+                // Do not persist a connected online guest's own cosmetics into the host's save slot.
+                if (CoopGameConfig.IsConnectedRemoteSlot(i))
+                {
+                    pData.Device = CoopGameConfig.Slots[i].Device;
+                    continue;
+                }
                 pData.Name = CoopGameConfig.Slots[i].Name;
                 pData.ColorIndex = CoopGameConfig.Slots[i].ColorIndex;
                 pData.Device = CoopGameConfig.Slots[i].Device;
                 pData.SkinId = CoopGameConfig.Slots[i].SkinId;
             }
         }
+    }
+
+    /// <summary>
+    /// Host: remembers the cosmetics of the online guest that controls <paramref name="slot"/> in the active save slot,
+    /// so the pre-match lobby can show them the next time. Live values in <see cref="CoopGameConfig"/> are not touched.
+    /// </summary>
+    internal static void RememberOnlineGuest(int slot, string name, int colorIndex, string skinId)
+    {
+        if (slot < 1 || slot > 3) return;
+        int saveSlot = CurrentSlot;
+        PlayerCoopData p = GetSlotData(saveSlot).GetPlayer(slot);
+        p.HasLastOnline = true;
+        p.LastOnlineName = name ?? "";
+        p.LastOnlineColorIndex = Mathf.Clamp(colorIndex, 0, CoopGameConfig.Palette.Length - 1);
+        p.LastOnlineSkinId = string.IsNullOrEmpty(skinId) ? CoopGameConfig.DefaultSkinId : skinId;
+        SaveSlot(saveSlot);
     }
 
     // =========================================================================
@@ -478,6 +518,10 @@ internal static class CoopSaveManager
             sb.AppendLine($"Device={p.Device}");
             sb.AppendLine($"SkinId={p.SkinId}");
             sb.AppendLine($"PendingRevive={p.PendingRevive}");
+            sb.AppendLine($"HasLastOnline={p.HasLastOnline}");
+            sb.AppendLine($"LastOnlineName={p.LastOnlineName}");
+            sb.AppendLine($"LastOnlineColorIndex={p.LastOnlineColorIndex}");
+            sb.AppendLine($"LastOnlineSkinId={p.LastOnlineSkinId}");
             sb.AppendLine($"HasStatsSnapshot={p.HasStatsSnapshot}");
             sb.AppendLine($"LifeCurrent={p.CurrentLife.ToString(CultureInfo.InvariantCulture)}");
             sb.AppendLine($"FervourCurrent={p.CurrentFervour.ToString(CultureInfo.InvariantCulture)}");
@@ -612,6 +656,10 @@ internal static class CoopSaveManager
         }
         else if (key.Equals("SkinId", StringComparison.OrdinalIgnoreCase)) p.SkinId = val;
         else if (key.Equals("PendingRevive", StringComparison.OrdinalIgnoreCase)) { if (bool.TryParse(val, out bool b)) p.PendingRevive = b; }
+        else if (key.Equals("HasLastOnline", StringComparison.OrdinalIgnoreCase)) { if (bool.TryParse(val, out bool lo)) p.HasLastOnline = lo; }
+        else if (key.Equals("LastOnlineName", StringComparison.OrdinalIgnoreCase)) p.LastOnlineName = val;
+        else if (key.Equals("LastOnlineColorIndex", StringComparison.OrdinalIgnoreCase)) { if (int.TryParse(val, out int loc)) p.LastOnlineColorIndex = loc; }
+        else if (key.Equals("LastOnlineSkinId", StringComparison.OrdinalIgnoreCase)) p.LastOnlineSkinId = val;
         else if (key.Equals("HasStatsSnapshot", StringComparison.OrdinalIgnoreCase)) { if (bool.TryParse(val, out bool b)) p.HasStatsSnapshot = b; }
         else if (key.Equals("LifeCurrent", StringComparison.OrdinalIgnoreCase)) { if (float.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out float f)) p.CurrentLife = f; }
         else if (key.Equals("FervourCurrent", StringComparison.OrdinalIgnoreCase)) { if (float.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out float f)) p.CurrentFervour = f; }

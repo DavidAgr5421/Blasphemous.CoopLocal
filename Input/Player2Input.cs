@@ -497,7 +497,11 @@ internal static class Player2Input
             || CoopDebugMenu.IsOpen || Combat.BossDebugTeleportManager.IsMenuOpen || CoopJoinLobbyUI.IsOpen) return;
         if (Gameplay.UI.UIController.instance != null && Gameplay.UI.UIController.instance.IsShowingMenu) return;
         if (Framework.Managers.Core.Logic == null || Framework.Managers.Core.Logic.Penitent == null) return;
-        if (Input.GetKeyDown(KeyCode.Tab) || Player2Pad.GetHostMenuDown(Player2Pad.P1Pad))
+        // Esc also opens the host menu when P1 plays on a gamepad: the keyboard is then free (vanilla pause is not bound to it).
+        bool escForPadHost = Input.GetKeyDown(KeyCode.Escape) && CoopGameConfig.Slots[0].Device != CoopDeviceType.Keyboard;
+        bool pressed = Input.GetKeyDown(KeyCode.Tab) || escForPadHost || Player2Pad.GetHostMenuDown(Player2Pad.P1Pad);
+        // Only during a match: never on the main menu / save-slot screen, while a level loads or in a cinematic.
+        if (pressed && CoopGameplayState.IsInMatch())
             CoopPlayerPauseMenu.OpenMenu(0);
     }
 
@@ -557,7 +561,7 @@ internal static class Player2Input
         // Menú de Pausa / Opciones / Configuración de Controles independiente para cada jugador
         if (!PrieDieuCoopSync.IsKneeling && !CoopGameSetupUI.IsOpen && !HudLayoutDebugEditor.IsOpen && !CoopDebugMenu.IsOpen && !Combat.BossDebugTeleportManager.IsMenuOpen && !(Gameplay.UI.UIController.instance != null && Gameplay.UI.UIController.instance.IsShowingMenu))
         {
-            if (!CoopPlayerPauseMenu.IsOpen && CoopGameConfig.IsCoopEnabled)
+            if (!CoopPlayerPauseMenu.IsOpen && CoopGameConfig.IsCoopEnabled && CoopGameplayState.IsInMatch())
             {
                 int maxPlayers = Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4);
                 for (int slot = 1; slot < maxPlayers; slot++)

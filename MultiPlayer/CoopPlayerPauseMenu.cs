@@ -27,9 +27,30 @@ public class CoopPlayerPauseMenu : MonoBehaviour
     // Opciones del menú. P2-P4: 4 opciones. P1 (anfitrión): añade gestión de la sala online.
     private static readonly string[] GuestOptionIds = { "resume", "controls", "reset", "exit" };
     private static readonly string[] HostOptionIds = { "resume", "online", "copy", "controls", "reset", "exit" };
-    private const int MaxOptions = 6;
+    // Online client (this PC joined someone else's room): its own name / color / skin can be changed in game.
+    private static readonly string[] ClientOptionIds = { "resume", "name", "color", "skin", "controls", "reset", "exit" };
+    private const int MaxOptions = 7;
 
-    private string[] CurrentOptionIds() { return ActiveSlotIndex == 0 ? HostOptionIds : GuestOptionIds; }
+    private static bool IsClientMenu(int slot)
+    {
+        return slot == 0 && Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient
+            && Blasphemous.CoopLocal.MultiPlayer.OnlineLocalPlayers.Count > 0;
+    }
+
+    private static Blasphemous.CoopLocal.MultiPlayer.OnlineLocalPlayer LocalMain
+    {
+        get { return Blasphemous.CoopLocal.MultiPlayer.OnlineLocalPlayers.All[0]; }
+    }
+
+    // In-game name editing (online client)
+    private bool isEditingName = false;
+    private string nameBuffer = "";
+
+    private string[] CurrentOptionIds()
+    {
+        if (IsClientMenu(ActiveSlotIndex)) return ClientOptionIds;
+        return ActiveSlotIndex == 0 ? HostOptionIds : GuestOptionIds;
+    }
 
     private string OptionLabel(string id)
     {
@@ -39,6 +60,15 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             case "controls": return "Ver y Configurar Controles";
             case "reset": return "Restablecer Controles por Defecto";
             case "exit": return "Salir al Menú Principal";
+            case "name":
+                return isEditingName ? $"Nombre: {nameBuffer}_" : $"Nombre: {LocalMain.Name}";
+            case "color":
+            {
+                int c = Mathf.Clamp(LocalMain.ColorIndex, 0, CoopGameConfig.Palette.Length - 1);
+                return $"Color:  ◄ {CoopGameConfig.Palette[c].Name} ►";
+            }
+            case "skin":
+                return $"Aspecto:  ◄ {CoopGameConfig.GetSkinDisplayName(LocalMain.SkinId)} ►";
             case "online":
                 return Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.IsHost
                     ? "Sala online: ABIERTA  (Enter para cerrarla)"
@@ -81,6 +111,18 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
     private Font gameFont;
 
+    // Players list (online host / main client of a PC): one row per player of the session, rendered from the roster.
+    private RectTransform mainPanelRt;
+    private GameObject rosterPanelObj;
+    private Text rosterEmptyText;
+    private const int RosterRows = 4;
+    private readonly Text[] rosterSlotTexts = new Text[RosterRows];
+    private readonly Text[] rosterNameTexts = new Text[RosterRows];
+    private readonly Outline[] rosterNameOutlines = new Outline[RosterRows];
+    private readonly Text[] rosterInfoTexts = new Text[RosterRows];
+    private readonly Text[] rosterPingTexts = new Text[RosterRows];
+    private float nextRosterRefresh;
+
     public static void Initialize()
     {
         if (_instance == null)
@@ -93,6 +135,8 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
     public static void OpenMenu(int slotIndex)
     {
+        // Lobby / pause menu of the mod: only inside a match (not main menu, slot select, loading or cinematics)
+        if (!CoopGameplayState.IsInMatch()) return;
         Initialize();
         _instance.Show(slotIndex);
     }
@@ -149,6 +193,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         panelRt.anchorMax = new Vector2(0.5f, 0.5f);
         panelRt.pivot = new Vector2(0.5f, 0.5f);
         panelRt.sizeDelta = new Vector2(900f, 650f);
+        mainPanelRt = panelRt;
 
         Image pnlImg = panelObj.AddComponent<Image>();
         pnlImg.color = new Color(0.08f, 0.08f, 0.09f, 0.98f);
@@ -206,7 +251,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             GameObject optObj = new GameObject($"Option_{i}");
             optObj.transform.SetParent(mainViewObj.transform, false);
             RectTransform optRt = optObj.AddComponent<RectTransform>();
-            optRt.anchoredPosition = new Vector2(0f, 125f - (i * 58f));
+            optRt.anchoredPosition = new Vector2(0f, 135f - (i * 50f));
             optRt.sizeDelta = new Vector2(700f, 50f);
 
             Text optText = optObj.AddComponent<Text>();
@@ -280,7 +325,122 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         legendText.alignment = TextAnchor.MiddleCenter;
         legendText.color = new Color(0.70f, 0.70f, 0.70f, 1f);
 
+        BuildRosterPanel();
+
         rootCanvasObj.SetActive(false);
+    }
+
+    private Text RosterText(Transform parent, string name, Vector2 pos, Vector2 size, int fontSize, TextAnchor anchor, Color color)
+    {
+        GameObject go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        RectTransform rt = go.AddComponent<RectTransform>();
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+        Text t = go.AddComponent<Text>();
+        t.font = gameFont;
+        t.fontSize = fontSize;
+        t.alignment = anchor;
+        t.color = color;
+        t.supportRichText = false;
+        t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        t.raycastTarget = false;
+        return t;
+    }
+
+    /// <summary>Side panel with the session's players (built hidden; shown only for the online host / main client menu).</summary>
+    private void BuildRosterPanel()
+    {
+        rosterPanelObj = new GameObject("PlayersPanel");
+        rosterPanelObj.transform.SetParent(rootCanvasObj.transform, false);
+        RectTransform rt = rosterPanelObj.AddComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(455f, 0f);
+        rt.sizeDelta = new Vector2(560f, 650f);
+        Image bg = rosterPanelObj.AddComponent<Image>();
+        bg.color = new Color(0.08f, 0.08f, 0.09f, 0.98f);
+        CoopUiStyle.StylePanel(rosterPanelObj);
+
+        Text title = RosterText(rosterPanelObj.transform, "Title", new Vector2(0f, 275f), new Vector2(520f, 45f), 24, TextAnchor.MiddleCenter, Color.white);
+        title.text = "JUGADORES EN LA PARTIDA";
+        CoopUiStyle.StyleTitle(title);
+        CoopUiStyle.AddDivider(rosterPanelObj.transform, new Vector2(0f, 235f), 480f);
+
+        for (int i = 0; i < RosterRows; i++)
+        {
+            float y = 170f - i * 110f;
+            GameObject card = new GameObject("PlayerRow_" + i);
+            card.transform.SetParent(rosterPanelObj.transform, false);
+            RectTransform crt = card.AddComponent<RectTransform>();
+            crt.anchoredPosition = new Vector2(0f, y);
+            crt.sizeDelta = new Vector2(500f, 92f);
+            Image cbg = card.AddComponent<Image>();
+            cbg.color = new Color(0.14f, 0.12f, 0.10f, 0.9f);
+            cbg.raycastTarget = false;
+            CoopUiStyle.StyleCard(card);
+
+            rosterSlotTexts[i] = RosterText(card.transform, "Slot", new Vector2(-212f, 12f), new Vector2(60f, 36f), 22, TextAnchor.MiddleCenter, CoopUiStyle.GoldBright);
+            rosterNameTexts[i] = RosterText(card.transform, "Name", new Vector2(-20f, 12f), new Vector2(320f, 36f), 22, TextAnchor.MiddleLeft, Color.white);
+            rosterNameOutlines[i] = rosterNameTexts[i].gameObject.AddComponent<Outline>();
+            rosterNameOutlines[i].effectDistance = new Vector2(1.5f, -1.5f);
+            rosterPingTexts[i] = RosterText(card.transform, "Ping", new Vector2(190f, 12f), new Vector2(110f, 36f), 18, TextAnchor.MiddleRight, new Color(0.80f, 0.80f, 0.80f, 1f));
+            rosterInfoTexts[i] = RosterText(card.transform, "Info", new Vector2(30f, -22f), new Vector2(420f, 30f), 15, TextAnchor.MiddleLeft, new Color(0.72f, 0.72f, 0.72f, 1f));
+        }
+
+        rosterEmptyText = RosterText(rosterPanelObj.transform, "Empty", new Vector2(0f, 0f), new Vector2(500f, 40f), 17, TextAnchor.MiddleCenter, new Color(0.75f, 0.75f, 0.75f, 1f));
+        rosterEmptyText.text = "Esperando datos del anfitrión...";
+        rosterPanelObj.SetActive(false);
+    }
+
+    /// <summary>Online host (P1 menu) or the main client of a PC (its slot-0 menu): show the session's players list.</summary>
+    private bool ShouldShowRoster()
+    {
+        if (ActiveSlotIndex < 0) return false;
+        if (ActiveSlotIndex == 0 && Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineHost) return true;
+        return IsClientMenu(ActiveSlotIndex);
+    }
+
+    private void LayoutRoster()
+    {
+        bool show = ShouldShowRoster();
+        if (rosterPanelObj.activeSelf != show) rosterPanelObj.SetActive(show);
+        mainPanelRt.anchoredPosition = show ? new Vector2(-290f, 0f) : Vector2.zero;
+        if (show) RefreshRoster();
+    }
+
+    private void RefreshRoster()
+    {
+        nextRosterRefresh = Time.unscaledTime + 0.5f;
+        bool host = Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineHost;
+        IList<Blasphemous.CoopLocal.MultiPlayer.RosterEntry> entries = host
+            ? Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.BuildRoster()
+            : Blasphemous.CoopLocal.MultiPlayer.CoopSessionRosterState.Latest;
+
+        rosterEmptyText.gameObject.SetActive(entries.Count == 0);
+        for (int i = 0; i < RosterRows; i++)
+        {
+            GameObject card = rosterSlotTexts[i].transform.parent.gameObject;
+            bool used = i < entries.Count;
+            if (card.activeSelf != used) card.SetActive(used);
+            if (!used) continue;
+
+            var e = entries[i];
+            int color = Mathf.Clamp(e.ColorIndex, 0, CoopGameConfig.Palette.Length - 1);
+            rosterSlotTexts[i].text = "P" + (e.Slot + 1);
+            rosterNameTexts[i].text = e.Name;
+            rosterNameTexts[i].color = CoopGameConfig.Palette[color].Color;
+            rosterNameOutlines[i].effectColor = CoopGameConfig.Palette[color].Outline;
+            rosterPingTexts[i].text = Blasphemous.CoopLocal.MultiPlayer.CoopRosterCodec.PingLabel(e.PingMs);
+
+            string role = e.IsHostPc
+                ? (e.Slot == 0 ? "ANFITRIÓN" : "LOCAL - PC ANFITRIÓN")
+                : "ONLINE - PC " + (e.PcIndex + 1);
+            bool mine = host ? e.IsHostPc : Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsLocalSlot(e.Slot);
+            rosterInfoTexts[i].text = Blasphemous.CoopLocal.MultiPlayer.CoopRosterCodec.DeviceLabel(e.Device, e.PadNumber)
+                + "   " + role + (mine ? "   (este PC)" : "");
+        }
     }
 
     public void Show(int slotIndex)
@@ -290,6 +450,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         IsOpen = true;
         isInControlsView = false;
         isListeningForInput = false;
+        isEditingName = false;
         selectedMainIndex = 0;
         selectedControlIndex = 0;
         listenCooldownTimer = 0.25f;
@@ -343,7 +504,15 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
         string playerName = CoopPlayerRegistry.GetDisplayName(ActiveSlotIndex);
         Color playerColor = CoopPlayerRegistry.GetLabelColor(ActiveSlotIndex);
-        headerTitleText.text = $"[P{ActiveSlotIndex + 1} - {playerName}] MENÚ DE OPCIONES";
+        int shownSlot = ActiveSlotIndex;
+        if (IsClientMenu(ActiveSlotIndex))
+        {
+            // The online client's own player lives in a host slot (P2-P4), not in local P1.
+            shownSlot = Mathf.Max(LocalMain.Slot, 1);
+            playerName = LocalMain.Name;
+            playerColor = CoopGameConfig.Palette[Mathf.Clamp(LocalMain.ColorIndex, 0, CoopGameConfig.Palette.Length - 1)].Color;
+        }
+        headerTitleText.text = $"[P{shownSlot + 1} - {playerName}] MENÚ DE OPCIONES";
         headerTitleText.color = playerColor;
 
         CoopDeviceType dev = CoopGameConfig.Slots[ActiveSlotIndex].Device;
@@ -352,6 +521,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             ? $"   |   🌐 Código de Sala: {Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode}"
             : "";
         headerDeviceText.text = $"Dispositivo Actual: {devName}{lobbyInfo}";
+        LayoutRoster();
 
         mainViewObj.SetActive(!isInControlsView);
         controlsViewObj.SetActive(isInControlsView);
@@ -370,7 +540,12 @@ public class CoopPlayerPauseMenu : MonoBehaviour
                 mainOptionTexts[i].text = isSel ? $"►  {label}  ◄" : label;
                 mainOptionTexts[i].color = isSel ? new Color(1f, 0.90f, 0.40f, 1f) : new Color(0.75f, 0.75f, 0.75f, 1f);
             }
-            legendText.text = "[Arriba/Abajo] Navegar   |   [A / Enter] Seleccionar   |   [B / Esc] Cerrar";
+            if (isEditingName)
+                legendText.text = "Escribe tu nombre   |   [Enter] Confirmar   |   [Esc] Cancelar";
+            else if (IsClientMenu(ActiveSlotIndex))
+                legendText.text = "[Arriba/Abajo] Navegar   |   [Izq/Der] Cambiar color/aspecto   |   [A / Enter] Seleccionar   |   [B / Esc] Cerrar";
+            else
+                legendText.text = "[Arriba/Abajo] Navegar   |   [A / Enter] Seleccionar   |   [B / Esc] Cerrar";
         }
         else
         {
@@ -427,6 +602,15 @@ public class CoopPlayerPauseMenu : MonoBehaviour
     {
         if (!IsOpen || ActiveSlotIndex < 0) return;
 
+        // Back on the main menu (match ended under the open menu): close it
+        if (CoopGameplayState.IsOnMainMenu())
+        {
+            Hide();
+            return;
+        }
+
+        if (rosterPanelObj != null && rosterPanelObj.activeSelf && Time.unscaledTime >= nextRosterRefresh) RefreshRoster();
+
         if (listenCooldownTimer > 0f)
         {
             listenCooldownTimer -= Time.unscaledDeltaTime;
@@ -436,6 +620,12 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         if (isListeningForInput)
         {
             ProcessInputListening();
+            return;
+        }
+
+        if (isEditingName)
+        {
+            ProcessNameEditing();
             return;
         }
 
@@ -553,6 +743,19 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         bool confirm = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.K) || Player2Pad.GetSelectDown(pad);
         bool cancel = Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace) || (ActiveSlotIndex == 0 && Input.GetKeyDown(KeyCode.Tab)) || Player2Pad.GetCancelDown(pad);
 
+        if (!isInControlsView && IsClientMenu(ActiveSlotIndex))
+        {
+            bool navLeft = Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow) || Player2Pad.GetLeft(pad);
+            bool navRight = Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow) || Player2Pad.GetRight(pad);
+            string sel = CurrentOptionIds()[Mathf.Clamp(selectedMainIndex, 0, CurrentOptionIds().Length - 1)];
+            if ((navLeft || navRight) && (sel == "color" || sel == "skin"))
+            {
+                CycleCosmetic(sel, navRight ? 1 : -1);
+                listenCooldownTimer = 0.18f;
+                return;
+            }
+        }
+
         if (navUp)
         {
             if (!isInControlsView)
@@ -668,7 +871,76 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             case "exit":
                 ExitToMainMenu();
                 break;
+
+            case "name":
+                isEditingName = true;
+                nameBuffer = LocalMain.Name ?? "";
+                listenCooldownTimer = 0.15f;
+                if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ButtonPress");
+                UpdateHeaderAndViews();
+                break;
+
+            case "color":
+            case "skin":
+                CycleCosmetic(ids[index], 1);
+                break;
         }
+    }
+
+    /// <summary>Online client: cycles color or skin by <paramref name="dir"/> and sends it to the host.</summary>
+    private void CycleCosmetic(string id, int dir)
+    {
+        var me = LocalMain;
+        int color = me.ColorIndex;
+        string skin = me.SkinId;
+        if (id == "color")
+        {
+            int n = CoopGameConfig.Palette.Length;
+            color = ((color + dir) % n + n) % n;
+        }
+        else
+        {
+            int n = CoopGameConfig.AvailableSkins.Length;
+            int i = CoopGameConfig.GetSkinIndex(skin);
+            skin = CoopGameConfig.AvailableSkins[((i + dir) % n + n) % n].Id;
+        }
+        Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.SetLocalCosmetics(me.Name, color, skin);
+        if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+        UpdateHeaderAndViews();
+    }
+
+    /// <summary>Online client: typing the new name (Enter confirms and sends it, Esc cancels).</summary>
+    private void ProcessNameEditing()
+    {
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            isEditingName = false;
+            listenCooldownTimer = 0.2f;
+            UpdateHeaderAndViews();
+            return;
+        }
+
+        bool confirm = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+        string typed = Input.inputString;
+        if (!string.IsNullOrEmpty(typed))
+        {
+            foreach (char c in typed)
+            {
+                if (c == '\b') { if (nameBuffer.Length > 0) nameBuffer = nameBuffer.Substring(0, nameBuffer.Length - 1); }
+                else if (c == '\n' || c == '\r') confirm = true;
+                else if (c >= 32 && c != 127 && nameBuffer.Length < CoopGameConfig.MaxPlayerNameLength) nameBuffer += c;
+            }
+        }
+
+        if (confirm)
+        {
+            isEditingName = false;
+            listenCooldownTimer = 0.2f;
+            var me = LocalMain;
+            Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.SetLocalCosmetics(nameBuffer, me.ColorIndex, me.SkinId);
+            if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/EquipItem");
+        }
+        UpdateHeaderAndViews();
     }
 
     /// <summary>Abre o cierra la sala online en plena partida (solo el anfitrión). Al abrirla se reserva un puesto online libre.</summary>
@@ -809,7 +1081,7 @@ internal static class UIController_Update_CoopPause_Patch
             }
             if (Time.frameCount - lastVanillaUiFrame <= 10 || Time.frameCount - CoopPlayerPauseMenu.LastClosedFrame <= 2)
                 return true;
-            int slot = ClientPausePressedSlot();
+            int slot = CoopGameplayState.IsInMatch() ? ClientPausePressedSlot() : -1;
             if (slot >= 0)
             {
                 CoopPlayerPauseMenu.OpenMenu(slot);

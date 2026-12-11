@@ -50,6 +50,90 @@ internal static class EnemySyncWorld
         _gateCache = null;
         _gateCacheScene = null;
         _bossActive = false;
+        _hostBossNetId = 0;
+        _boundBossNetId = 0;
+        _pendingBossNetId = 0;
+        _pendingBossSince = -1f;
+    }
+
+    // ------------------------------------------------------------------ boss bar (client)
+
+    private static uint _hostBossNetId;
+    private static uint _boundBossNetId;
+    private static uint _pendingBossNetId;
+    private static ushort _pendingBossScene;
+    private static float _pendingBossSince = -1f;
+    private const float PendingBossTimeout = 30f;
+
+    /// <summary>Host: net id of the boss of the active BossFightManager fight (0 if none / unregistered).</summary>
+    internal static uint HostBossNetId => _bossActive ? _hostBossNetId : 0;
+
+    private static CoopEnemyPuppet FindBossPuppet(uint netId)
+    {
+        if (netId != 0)
+        {
+            if (!EnemySyncRegistry.TryGet(netId, out EnemySyncRegistry.Entry reg) || reg.Enemy == null) return null;
+            return reg.Enemy.GetComponent<CoopEnemyPuppet>();
+        }
+        // Host boss had no id: fall back to the single live boss puppet, if unambiguous.
+        CoopEnemyPuppet found = null;
+        foreach (var e in EnemySyncRegistry.GetAll())
+        {
+            if (!e.IsBoss || e.Enemy == null) continue;
+            CoopEnemyPuppet p = e.Enemy.GetComponent<CoopEnemyPuppet>();
+            if (p == null || !p.Alive) continue;
+            if (found != null) return null;
+            found = p;
+        }
+        return found;
+    }
+
+    private static bool TryBindBossBar(uint netId)
+    {
+        CoopEnemyPuppet puppet = FindBossPuppet(netId);
+        if (puppet == null || puppet.Enemy == null) return false;
+        UIController.instance.ShowBossHealth(puppet.Enemy);
+        _boundBossNetId = puppet.NetId;
+        _pendingBossNetId = 0;
+        _pendingBossSince = -1f;
+        DashParryDebugLog.LogOnce("EnemySync.bossBarBound." + EnemySyncRegistry.SceneHash16() + "." + puppet.NetId,
+            $"[EnemySync][Boss] barra de vida enlazada al puppet {puppet.NetId} '{puppet.name}' (hp={puppet.Hp})", true);
+        return true;
+    }
+
+    /// <summary>Client: FightStart arrived before the boss puppet existed (runtime boss): retried from the state stream.</summary>
+    internal static void TryBindPendingBossBar()
+    {
+        if (_pendingBossSince < 0f) return;
+        if (_pendingBossScene != EnemySyncRegistry.SceneHash16() || Time.unscaledTime - _pendingBossSince > PendingBossTimeout)
+        {
+            if (_pendingBossScene == EnemySyncRegistry.SceneHash16())
+                Blasphemous.ModdingAPI.ModLog.Warn($"[EnemySync][Boss] FightStart: puppet {_pendingBossNetId} nunca aparecio, barra sin enlazar", Main.CoopLocal);
+            _pendingBossSince = -1f;
+            _pendingBossNetId = 0;
+            return;
+        }
+        try { TryBindBossBar(_pendingBossNetId); }
+        catch (Exception ex) { Err("TryBindPendingBossBar", ex); _pendingBossSince = -1f; }
+    }
+
+    /// <summary>Client: reliable death of a boss puppet (bar drains; it is hidden by FightEnd or OnClientBossHidden).</summary>
+    internal static void OnClientBossDied(uint netId)
+    {
+        if (netId != 0 && netId == _pendingBossNetId) { _pendingBossNetId = 0; _pendingBossSince = -1f; }
+    }
+
+    /// <summary>Client: the dead boss puppet was hidden; hide the bar if it is still bound to it.</summary>
+    internal static void OnClientBossHidden(uint netId)
+    {
+        try
+        {
+            if (netId == 0 || netId != _boundBossNetId) return;
+            _boundBossNetId = 0;
+            UIController.instance.HideBossHealth();
+            Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync][Boss] boss {netId} muerto: barra de vida oculta", Main.CoopLocal);
+        }
+        catch (Exception ex) { Err("OnClientBossHidden", ex); }
     }
 
     // ------------------------------------------------------------------ host: subscriptions
@@ -295,16 +379,22 @@ internal static class EnemySyncWorld
             if (d.SceneHash != EnemySyncRegistry.SceneHash16()) return;
             if (d.Kind == BossEventData.KIND_FIGHT_START)
             {
-                if (d.BossNetId == 0 || !EnemySyncRegistry.TryGet(d.BossNetId, out EnemySyncRegistry.Entry reg) || reg.Enemy == null)
+                if (TryBindBossBar(d.BossNetId))
                 {
-                    Blasphemous.ModdingAPI.ModLog.Warn($"[EnemySync][Boss] FightStart sin puppet local (netId={d.BossNetId})", Main.CoopLocal);
+                    Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync][Boss] FightStart: barra de vida del boss netId={d.BossNetId} (puppet {_boundBossNetId})", Main.CoopLocal);
                     return;
                 }
-                UIController.instance.ShowBossHealth(reg.Enemy);
-                Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync][Boss] FightStart: barra de vida del boss netId={d.BossNetId}", Main.CoopLocal);
+                // Runtime boss whose EnemySpawnDynamic has not been applied yet: retry from the state stream.
+                _pendingBossNetId = d.BossNetId;
+                _pendingBossScene = d.SceneHash;
+                _pendingBossSince = Time.unscaledTime;
+                Blasphemous.ModdingAPI.ModLog.Warn($"[EnemySync][Boss] FightStart sin puppet local (netId={d.BossNetId}), pendiente", Main.CoopLocal);
             }
             else if (d.Kind == BossEventData.KIND_FIGHT_END)
             {
+                _boundBossNetId = 0;
+                _pendingBossNetId = 0;
+                _pendingBossSince = -1f;
                 UIController.instance.HideBossHealth();
                 Blasphemous.ModdingAPI.ModLog.Info("[EnemySync][Boss] FightEnd: barra de vida oculta", Main.CoopLocal);
             }
@@ -322,7 +412,11 @@ internal static class EnemySyncWorld
             _bossActive = kind == BossEventData.KIND_FIGHT_START;
             uint netId = 0;
             Enemy boss = mgr != null ? mgr.Boss : null;
-            if (boss != null) EnemySyncRegistry.TryGetNetId(boss, out netId);
+            if (boss != null && !EnemySyncRegistry.TryGetNetId(boss, out netId) && kind == BossEventData.KIND_FIGHT_START)
+                netId = EnemySyncDynamic.HostRegisterAndAnnounce(boss); // runtime boss: announce it before FightStart
+            _hostBossNetId = kind == BossEventData.KIND_FIGHT_START ? netId : 0;
+            if (boss != null && netId == 0)
+                Blasphemous.ModdingAPI.ModLog.Warn($"[EnemySync][Boss] boss '{boss.name}' sin net id: el cliente usara el unico boss puppet vivo", Main.CoopLocal);
             DashParryDebugLog.Log($"[EnemySync][Boss] BossFightManager kind={kind} boss='{(boss != null ? boss.name : "null")}' netId={netId}");
             SendToAll(CoopNetworkProtocol.SerializeBossEvent(new BossEventData
             {

@@ -2,16 +2,16 @@
 
 Mod cooperativo para **Blasphemous** (el primero) que permite jugar de **2 a 4 jugadores**, en local (varios mandos / teclado) o **en línea por Steam**. Inspirado en el mod multijugador de BrandenEK.
 
-> Versión actual: **v1.0.1** · Plataforma: Windows y Linux / Steam Deck · BepInEx y el Modding API se instalan automáticamente.
+> Versión actual: **v1.0.0** · Plataforma: Windows y Linux / Steam Deck · BepInEx y el Modding API se instalan automáticamente.
 
 ---
 
 ## Instalación rápida
 
-**Requisitos previos (se instalan aparte):** [BepInEx + Modding Tools](https://github.com/BrandenEK/Blasphemous.ModdingTools) y el [Modding API](https://github.com/BrandenEK/Blasphemous.ModdingAPI/releases/latest) de Blasphemous. Si ya juegas Blasphemous con mods, ya los tienes.
+**Requisitos (el setup.exe ya los incluye y los instala):** [BepInEx + Modding Tools](https://github.com/BrandenEK/Blasphemous.ModdingTools) y el [Modding API](https://github.com/BrandenEK/Blasphemous.ModdingAPI/releases/latest) de Blasphemous. Si ya juegas Blasphemous con mods, ya los tienes.
 
 1. Descarga desde la página de Releases:
-   - **`BlasphemousCoopLocal_Setup.exe`** (Windows): doble clic, elige la carpeta del juego (se detecta sola) e instala **solo los archivos del mod**.
+   - **`BlasphemousCoopLocal_Setup.exe`** (Windows): doble clic, elige la carpeta del juego (se detecta sola) e instala **todo**: BepInEx, el Modding API y el mod (no necesita internet).
    - o **`BlasphemousCoopLocal-<versión>.zip`**: descomprime y ejecuta `install.bat` (Windows) o `./install.sh` (Linux / Steam Deck). Estos scripts sí descargan BepInEx y el Modding API si faltan.
 2. Inicia el juego.
 
@@ -102,7 +102,7 @@ Requisitos: .NET SDK, Blasphemous con el Modding instalado (el `.csproj` referen
 
 ```bash
 dotnet build Blasphemous.CoopLocal.csproj -c Release
-powershell -ExecutionPolicy Bypass -File installer/make-release.ps1 -Version 1.0.1   # genera dist/*.zip
+powershell -ExecutionPolicy Bypass -File installer/make-release.ps1 -Version 1.0.0   # genera dist/*.zip
 ```
 
 Notas de arquitectura y decisiones: carpeta [Modding/](Modding/).

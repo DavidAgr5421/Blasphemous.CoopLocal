@@ -6,6 +6,7 @@ using Gameplay.GameControllers.Enemies.Framework.Damage;
 using Gameplay.GameControllers.Entities;
 using HarmonyLib;
 using Steamworks;
+using Tools.Level.Layout;
 using UnityEngine;
 
 namespace Blasphemous.CoopLocal.MultiPlayer;
@@ -23,6 +24,7 @@ internal static class EnemySyncClient
     internal static void SendSceneReady()
     {
         if (!CoopNetworkManager.IsOnlineClient) return;
+        EnemySyncRegistry.RebuildSpawnTable(); // net id -> spawn point map for host-only ids
         SendSceneReadyInternal();
         EnemySyncHost.TickUnregisteredDiag();
         var mgr = CoopNetworkManager.Instance;
@@ -53,9 +55,30 @@ internal static class EnemySyncClient
             SendSceneReadyInternal();
     }
 
+    private static readonly SequenceFilter StateSequence = new SequenceFilter();
+    private static ushort _stateSeqScene;
+
+    // Host-only ids (spawned on the host, not here): rate-limited local creation attempts, reset per scene.
+    private const float HostOnlyRetryInterval = 1f;
+    private static readonly Dictionary<uint, float> HostOnlyAttempts = new Dictionary<uint, float>();
+    // Clones whose original was not available yet: retried when their id shows up in the stream.
+    private static readonly Dictionary<uint, EnemySpawnCloneEntry> PendingClones = new Dictionary<uint, EnemySpawnCloneEntry>();
+    private static ushort _hostOnlyScene;
+
+    private static void ResetPerSceneIfNeeded(ushort sceneHash)
+    {
+        if (sceneHash == _hostOnlyScene) return;
+        _hostOnlyScene = sceneHash;
+        HostOnlyAttempts.Clear();
+        PendingClones.Clear();
+    }
+
     internal static void ApplyState(EnemyStateData d)
     {
         if (d.SceneHash != EnemySyncRegistry.SceneHash16()) return;
+        if (d.SceneHash != _stateSeqScene) { _stateSeqScene = d.SceneHash; StateSequence.Reset(); }
+        if (!StateSequence.Accept(d.Sequence)) return; // out-of-order / duplicate unreliable packet
+        ResetPerSceneIfNeeded(d.SceneHash);
         DashParryDebugLog.LogOnce("EnemySync.state." + d.SceneHash,
             $"[EnemySync] primer EnemyState en escena '{EnemySyncRegistry.GetCurrentSceneName()}' ({d.Enemies.Length} entradas, seq {d.Sequence})");
 
@@ -63,16 +86,23 @@ internal static class EnemySyncClient
         {
             EnemyStateEntry e = d.Enemies[i];
             CoopEnemyPuppet puppet = FindPuppet(e.NetId);
-            if (puppet == null) continue;
-            if (puppet.Alive && (e.Flags & EnemyStateFlags.Alive) != 0 && !puppet.gameObject.activeSelf)
+            if (puppet == null)
             {
-                // Arena-spawned enemies start inactive and the client-side arena trigger never fires.
-                puppet.gameObject.SetActive(true);
+                DashParryDebugLog.LogOnce("EnemySync.unknownState." + d.SceneHash + "." + e.NetId,
+                    $"[EnemySync] EnemyState para id desconocido {e.NetId} (alive={(e.Flags & EnemyStateFlags.Alive) != 0}) pos=({e.X:F1},{e.Y:F1})");
+                if ((e.Flags & EnemyStateFlags.Alive) == 0) continue;
+                puppet = TryCreateMissing(e.NetId, "state");
+                if (puppet == null) continue;
+            }
+            if (puppet.Alive && (e.Flags & EnemyStateFlags.Alive) != 0 && !puppet.gameObject.activeInHierarchy)
+            {
+                // Arena-spawned / hidden enemies: the host reports them alive, so show them here.
                 DashParryDebugLog.LogOnce("EnemySync.activated." + e.NetId,
                     $"[EnemySync] puppet {e.NetId} '{puppet.name}' activado (host lo reporta vivo)");
             }
             puppet.ApplyState(e);
         }
+        EnemySyncWorld.TryBindPendingBossBar();
     }
 
     internal static void ApplyFullSync(EnemyFullSyncData d)
@@ -82,17 +112,25 @@ internal static class EnemySyncClient
             Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync] EnemyFullSync descartado (hash {d.SceneHash} != {EnemySyncRegistry.SceneHash16()})", Main.CoopLocal);
             return;
         }
+        ResetPerSceneIfNeeded(d.SceneHash);
+        StateSequence.Reset();
 
         var listed = new Dictionary<uint, EnemyFullSyncEntry>();
         for (int i = 0; i < d.Enemies.Length; i++) listed[d.Enemies[i].NetId] = d.Enemies[i];
 
-        int applied = 0, deactivatedAbsent = 0, deactivatedDead = 0, notFoundLocally = 0;
+        int applied = 0, hiddenAbsent = 0, deactivatedDead = 0, notFoundLocally = 0, created = 0;
 
+        // Host-only ids: try to create them locally from their spawn point (or a pending clone).
         foreach (var kv in listed)
         {
-            if (!EnemySyncRegistry.TryGet(kv.Key, out _)) notFoundLocally++;
+            if (EnemySyncRegistry.TryGet(kv.Key, out _)) continue;
+            notFoundLocally++;
+            if (!kv.Value.Alive) continue;
+            HostOnlyAttempts.Remove(kv.Key); // FullSync always gets a fresh attempt
+            if (TryCreateMissing(kv.Key, "fullsync") != null) created++;
         }
 
+        string scene = EnemySyncRegistry.GetCurrentSceneName();
         var toProcess = new List<EnemySyncRegistry.Entry>(EnemySyncRegistry.GetAll());
         foreach (var reg in toProcess)
         {
@@ -103,14 +141,20 @@ internal static class EnemySyncClient
 
             if (!listed.TryGetValue(reg.NetId, out EnemyFullSyncEntry f))
             {
-                puppet.Deactivate();
-                deactivatedAbsent++;
+                // Not on the host (yet): hide, keep alive, so a later alive entry shows it again.
+                puppet.Hide();
+                hiddenAbsent++;
+                DashParryDebugLog.LogOnce("EnemySync.absent." + d.SceneHash + "." + reg.NetId,
+                    $"[EnemySync] FullSync: id {reg.NetId} '{puppet.name}' ausente en el host (scene '{scene}'), oculto");
             }
             else if (!f.Alive)
             {
-                puppet.Deactivate();
-                try { Core.Logic.EnemySpawner.AddConsumedSpawner(puppet.SpawnPoint); }
-                catch (Exception ex) { Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] AddConsumedSpawner (fullsync) failed: {ex.Message}", Main.CoopLocal); }
+                puppet.MarkDead();
+                if (puppet.SpawnPoint != null)
+                {
+                    try { Core.Logic.EnemySpawner.AddConsumedSpawner(puppet.SpawnPoint); }
+                    catch (Exception ex) { Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] AddConsumedSpawner (fullsync) failed: {ex.Message}", Main.CoopLocal); }
+                }
                 deactivatedDead++;
             }
             else
@@ -121,8 +165,155 @@ internal static class EnemySyncClient
         }
 
         Blasphemous.ModdingAPI.ModLog.Info(
-            $"[EnemySync] EnemyFullSync aplicado: listed={listed.Count} applied={applied} deactivated-absent={deactivatedAbsent} deactivated-dead={deactivatedDead} host-only(not-found-locally)={notFoundLocally}",
+            $"[EnemySync] EnemyFullSync aplicado: listed={listed.Count} applied={applied} hidden-absent={hiddenAbsent} deactivated-dead={deactivatedDead} host-only(not-found-locally)={notFoundLocally} host-only-created={created} scene-placed-local={EnemySyncRegistry.ScenePlacedCount} {EnemySyncDynamic.StatsText}",
             Main.CoopLocal);
+    }
+
+    /// <summary>Host -> client: scaling clones. Idempotent; clones whose original is missing stay pending.</summary>
+    internal static void ApplySpawnClones(EnemySpawnCloneData d)
+    {
+        if (d.SceneHash != EnemySyncRegistry.SceneHash16())
+        {
+            DashParryDebugLog.LogOnce("EnemySync.cloneSceneMismatch." + d.SceneHash,
+                $"[EnemySync] EnemySpawnClone descartado (hash {d.SceneHash} != {EnemySyncRegistry.SceneHash16()})");
+            return;
+        }
+        ResetPerSceneIfNeeded(d.SceneHash);
+        for (int i = 0; i < d.Clones.Length; i++) TryCreateClone(d.Clones[i], d.SceneHash);
+    }
+
+    private static CoopEnemyPuppet TryCreateClone(EnemySpawnCloneEntry c, ushort sceneHash)
+    {
+        CoopEnemyPuppet existing = FindPuppet(c.CloneNetId);
+        if (existing != null) { PendingClones.Remove(c.CloneNetId); return existing; }
+
+        if (!EnemySyncRegistry.TryGet(c.OrigNetId, out EnemySyncRegistry.Entry orig) || orig.Enemy == null)
+        {
+            // The original may itself be host-only here.
+            TryCreateMissing(c.OrigNetId, "clone-original");
+        }
+        if (!EnemySyncRegistry.TryGet(c.OrigNetId, out orig) || orig.Enemy == null)
+        {
+            PendingClones[c.CloneNetId] = c;
+            DashParryDebugLog.LogOnce("EnemySync.cloneNoOrig." + sceneHash + "." + c.CloneNetId,
+                $"[EnemySync] clon {c.CloneNetId} (#{c.CloneIndex} de {c.OrigNetId}): original no encontrado localmente, pendiente");
+            return null;
+        }
+
+        GameObject obj = null;
+        try
+        {
+            GameObject src = orig.Enemy.gameObject;
+            obj = UnityEngine.Object.Instantiate(src, src.transform.parent);
+            obj.name = src.name + "_CoopClone_" + c.CloneIndex;
+            Combat.CoopEnemyScaling.StripPersistence(obj);
+            if (obj.GetComponent<Combat.CoopClonedEnemyTag>() == null) obj.AddComponent<Combat.CoopClonedEnemyTag>();
+            obj.transform.position = new Vector3(c.X, c.Y, src.transform.position.z);
+
+            Enemy clone = obj.GetComponent<Enemy>();
+            if (clone == null) throw new InvalidOperationException("clone has no Enemy component");
+            try { clone.Status.Dead = false; } catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncClient.cs:cloneDead"); }
+
+            uint id = EnemySyncRegistry.RegisterClone(clone, c.OrigNetId, c.CloneIndex);
+            if (id != c.CloneNetId) throw new InvalidOperationException($"clone id mismatch local={id} host={c.CloneNetId}");
+
+            EnemySyncRegistry.NeutralizeAsPuppet(clone, null, id);
+            CoopEnemyPuppet puppet = obj.GetComponent<CoopEnemyPuppet>();
+            if (puppet == null) throw new InvalidOperationException("puppet attach failed");
+            puppet.IsClone = true;
+            puppet.Alive = true;
+            puppet.Show(new Vector2(c.X, c.Y));
+            PendingClones.Remove(c.CloneNetId);
+            DashParryDebugLog.LogOnce("EnemySync.cloneCreated." + sceneHash + "." + c.CloneNetId,
+                $"[EnemySync] clon {c.CloneNetId} '{obj.name}' creado (#{c.CloneIndex} de {c.OrigNetId})");
+            return puppet;
+        }
+        catch (Exception ex)
+        {
+            if (obj != null) UnityEngine.Object.Destroy(obj);
+            PendingClones.Remove(c.CloneNetId);
+            DashParryDebugLog.LogOnce("EnemySync.cloneFailed." + sceneHash + "." + c.CloneNetId,
+                $"[EnemySync] clon {c.CloneNetId} (#{c.CloneIndex} de {c.OrigNetId}) fallo: {ex.Message}", isWarning: true);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Client: an id the host has but this client does not. Pending clone -> create it; otherwise find its spawn
+    /// point, clear the "already spawned / consumed" marks and call CreateEnemy (the postfix puppetizes it).
+    /// Rate-limited per id.
+    /// </summary>
+    private static CoopEnemyPuppet TryCreateMissing(uint netId, string source)
+    {
+        ushort sceneHash = EnemySyncRegistry.SceneHash16();
+        ResetPerSceneIfNeeded(sceneHash);
+
+        float now = Time.unscaledTime;
+        if (HostOnlyAttempts.TryGetValue(netId, out float last) && now - last < HostOnlyRetryInterval) return null;
+        HostOnlyAttempts[netId] = now;
+
+        if (PendingClones.TryGetValue(netId, out EnemySpawnCloneEntry pending))
+            return TryCreateClone(pending, sceneHash);
+
+        string key = "EnemySync.hostOnly." + sceneHash + "." + netId;
+        if (EnemyNetIds.IsDynamicId(netId))
+        {
+            DashParryDebugLog.LogOnce(key,
+                $"[EnemySync] host-only id {netId} ({source}): id runtime sin EnemySpawnDynamic aplicado (ver [EnemySync][Dynamic])");
+            return null;
+        }
+        if (!EnemySyncRegistry.TryGetSpawnPointForId(netId, out EnemySpawnPoint spawn))
+        {
+            DashParryDebugLog.LogOnce(key,
+                $"[EnemySync] host-only id {netId} ({source}): fallo, no hay EnemySpawnPoint con ese id (enemigo de escena, clon o boss)");
+            return null;
+        }
+
+        if (EnemySyncRegistry.TryGetNetId(spawn, out uint localId) && localId != netId)
+        {
+            DashParryDebugLog.LogOnce(key,
+                $"[EnemySync] host-only id {netId} ({source}): fallo, spawn '{spawn.name}' ya registrado localmente como {localId}");
+            return null;
+        }
+
+        try
+        {
+            Traverse.Create(spawn).Property("HasEnemySpawned").SetValue(false);
+            spawn.Consumed = false;
+            RemoveConsumedSpawn(spawn);
+            bool disabled = spawn.EnemySpawnDisabled;
+            if (disabled) spawn.EnemySpawnDisabled = false;
+            try { spawn.CreateEnemy(); }
+            finally { if (disabled) spawn.EnemySpawnDisabled = true; }
+        }
+        catch (Exception ex)
+        {
+            DashParryDebugLog.LogOnce(key,
+                $"[EnemySync] host-only id {netId} ({source}): fallo en CreateEnemy de '{spawn.name}': {ex.Message}", isWarning: true);
+            return null;
+        }
+
+        CoopEnemyPuppet puppet = FindPuppet(netId);
+        DashParryDebugLog.LogOnce(key, puppet != null
+            ? $"[EnemySync] host-only id {netId} ({source}): creado desde spawn '{spawn.name}'"
+            : $"[EnemySync] host-only id {netId} ({source}): fallo, CreateEnemy de '{spawn.name}' no produjo un puppet registrado");
+        return puppet;
+    }
+
+    /// <summary>EnemySpawner keeps consumed spawn positions in a private list; remove this spawn's position from it.</summary>
+    private static void RemoveConsumedSpawn(EnemySpawnPoint spawn)
+    {
+        try
+        {
+            var spawner = Core.Logic != null ? Core.Logic.EnemySpawner : null;
+            if (spawner == null) return;
+            var list = Traverse.Create(spawner).Field("consumedSpawns").GetValue() as IList;
+            if (list == null) return;
+            object pos = spawn.transform.position;
+            int guard = 0;
+            while (list.Contains(pos) && guard++ < 16) list.Remove(pos);
+        }
+        catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemySyncClient.cs:RemoveConsumedSpawn"); }
     }
 
     internal static void ApplyEvent(EnemyEventData d)
@@ -132,10 +323,12 @@ internal static class EnemySyncClient
             if (d.Kind == EnemyEventData.KIND_DEATH)
             {
                 if (d.SceneHash != EnemySyncRegistry.SceneHash16()) return;
+                PendingClones.Remove(d.NetId);
                 CoopEnemyPuppet puppet = FindPuppet(d.NetId);
                 if (puppet == null) return;
-                puppet.Deactivate();
-                Core.Logic.EnemySpawner.AddConsumedSpawner(puppet.SpawnPoint);
+                puppet.MarkDead();
+                if (puppet.IsBoss) EnemySyncWorld.OnClientBossDied(d.NetId);
+                if (puppet.SpawnPoint != null) Core.Logic.EnemySpawner.AddConsumedSpawner(puppet.SpawnPoint);
             }
             else if (d.Kind == EnemyEventData.KIND_RESPAWN_ALL)
             {

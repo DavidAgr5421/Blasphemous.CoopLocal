@@ -146,8 +146,11 @@ public class CoopLobbyManager : MonoBehaviour
         SteamMatchmaking.SetLobbyData(CurrentLobbyId, "code", ActiveRoomCode);
         SteamMatchmaking.SetLobbyData(CurrentLobbyId, "game", "Blasphemous.CoopLocal");
         SteamMatchmaking.SetLobbyData(CurrentLobbyId, "host_name", SteamFriends.GetPersonaName());
+        SteamMatchmaking.SetLobbyData(CurrentLobbyId, CoopJoinCapacity.LobbyKeyProtocol, CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION.ToString());
+        publishedFreeSlots = -1;
 
         State = LobbyConnectionState.Hosting;
+        PublishFreeSlots(CoopNetworkManager.ComputeFreeOnlineSlots());
 
         if (Main.CoopLocal != null)
         {
@@ -241,10 +244,18 @@ public class CoopLobbyManager : MonoBehaviour
         pendingJoinCallback = null;
     }
 
+    private static bool p2pRelayAllowed;
+
     private void OnP2PSessionRequest(P2PSessionRequest_t param)
     {
         // Aceptar conexiones entrantes de miembros de la sala
         SteamNetworking.AcceptP2PSessionWithUser(param.m_steamIDRemote);
+        // Steam relay stays enabled as a fallback when direct UDP fails (host and client both accept sessions here).
+        if (!p2pRelayAllowed)
+        {
+            p2pRelayAllowed = true;
+            SteamNetworking.AllowP2PPacketRelay(true);
+        }
         if (Main.CoopLocal != null)
         {
             Blasphemous.ModdingAPI.ModLog.Info($"[CoopLobbyManager] Sesión P2P aceptada con {param.m_steamIDRemote}", Main.CoopLocal);
@@ -259,11 +270,55 @@ public class CoopLobbyManager : MonoBehaviour
         }
     }
 
+    private static int publishedFreeSlots = -1;
+
+    /// <summary>
+    /// Host: publishes how many players a new client can still bring (Steam lobby data, read by joining clients before
+    /// they customize their players). Only writes when the value changed.
+    /// </summary>
+    internal static void PublishFreeSlots(int freeSlots)
+    {
+        if (State != LobbyConnectionState.Hosting || CurrentLobbyId == CSteamID.Nil || !SteamManager.Initialized) return;
+        if (freeSlots == publishedFreeSlots) return;
+        if (SteamMatchmaking.SetLobbyData(CurrentLobbyId, CoopJoinCapacity.LobbyKeyFreeSlots, freeSlots.ToString()))
+        {
+            publishedFreeSlots = freeSlots;
+            if (Main.CoopLocal != null)
+                Blasphemous.ModdingAPI.ModLog.Info($"[CoopLobbyManager] Puestos online libres publicados: {freeSlots}", Main.CoopLocal);
+        }
+    }
+
+    /// <summary>Client: free online slots the host published in the joined lobby, or -1 if unknown.</summary>
+    internal static int GetLobbyFreeSlots()
+    {
+        if (CurrentLobbyId == CSteamID.Nil || !SteamManager.Initialized) return -1;
+        try { return CoopJoinCapacity.ParseFreeSlots(SteamMatchmaking.GetLobbyData(CurrentLobbyId, CoopJoinCapacity.LobbyKeyFreeSlots)); }
+        catch (Exception e) { SwallowedExceptions.Report(e, "CoopLobbyManager.GetLobbyFreeSlots"); return -1; }
+    }
+
+    /// <summary>Client: protocol version the host published in the joined lobby, or -1 if unknown.</summary>
+    internal static int GetLobbyProtocolVersion()
+    {
+        if (CurrentLobbyId == CSteamID.Nil || !SteamManager.Initialized) return -1;
+        try
+        {
+            int v;
+            return int.TryParse(SteamMatchmaking.GetLobbyData(CurrentLobbyId, CoopJoinCapacity.LobbyKeyProtocol), out v) ? v : -1;
+        }
+        catch (Exception e) { SwallowedExceptions.Report(e, "CoopLobbyManager.GetLobbyProtocolVersion"); return -1; }
+    }
+
     /// <summary>
     /// Sale de la sala actual y restablece el estado a Desconectado.
     /// </summary>
     public void LeaveLobby()
     {
+        // A client tells the host right away so its slots are freed now instead of after the host's timeout.
+        if (CoopNetworkManager.IsOnlineClient && HostSteamId != CSteamID.Nil && SteamManager.Initialized)
+        {
+            CoopNetworkManager.SendPacket(HostSteamId, CoopNetworkProtocol.SerializeSimple(CoopPacketType.Disconnect), CoopNetworkManager.CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
+        }
+
         // Antes de tocar State: ResetSessionState depende de IsOnlineHost/IsOnlineClient
         CoopNetworkManager.ResetSessionState();
 
@@ -275,6 +330,7 @@ public class CoopLobbyManager : MonoBehaviour
         CurrentLobbyId = CSteamID.Nil;
         HostSteamId = CSteamID.Nil;
         ActiveRoomCode = "";
+        publishedFreeSlots = -1;
         State = LobbyConnectionState.Disconnected;
     }
 }

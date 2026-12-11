@@ -1,16 +1,14 @@
 using System.Text;
 using System;
-using System.Collections.Generic;
-using Steamworks;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Blasphemous.CoopLocal.MultiPlayer;
 
 /// <summary>
-/// Interfaz gráfica para que un jugador invitado ingrese el Código de Sala
-/// y se una a la partida del Anfitrión a través de Steam P2P.
-/// Permite configurar su nombre, color de texto y aspecto (skin) cosmético.
+/// Interfaz gráfica para que un jugador invitado ingrese el Código de Sala y se una a la partida del Anfitrión a través
+/// de Steam P2P. Solo pide el código y cuántos jugadores entran con este PC; tras entrar en la sala comprueba que haya
+/// sitio para todos, muestra la pantalla de personalización (un jugador por página) y después envía el handshake.
 /// </summary>
 public class CoopJoinLobbyUI : MonoBehaviour
 {
@@ -29,37 +27,52 @@ public class CoopJoinLobbyUI : MonoBehaviour
 
     public static bool IsOpen { get; private set; }
 
+    private enum Stage
+    {
+        /// <summary>Editing the room code / number of players.</summary>
+        Form,
+        /// <summary>Searching / entering the Steam lobby.</summary>
+        Connecting,
+        /// <summary>In the lobby, customizing the local players (handshake not sent yet).</summary>
+        Customizing,
+        /// <summary>Handshake sent: waiting for the host to accept / start the match.</summary>
+        Waiting
+    }
+
     private GameObject rootCanvasObj;
+    private GameObject joinPanelObj;
     private Text headerTitleText;
     private Text headerSubtitleText;
 
     // Campos interactivos
     private Text roomCodeValueText;
-    private Text playerNameValueText;
-    private Text playerColorValueText;
-    private Text playerSkinValueText;
-    private Image skinPreviewImage;
+    private Text playerCountValueText;
     private Text statusFeedbackText;
     private Text connectButtonText;
     private Image connectButtonBg;
+    private Text legendText;
+
+    private CoopPlayerCustomizeScreen customizeScreen;
 
     // Estado del modal
-    private int selectedRowIndex = 0; // 0=RoomCode, 1=PlayerName, 2=Color, 3=Skin, 4=Jugadores en este PC, 5=Dispositivos, 6=Conectar
-    private const int RowPlayers = 4, RowDevices = 5, ConnectRow = 6, RowCount = 7;
-    private Text playerCountValueText;
-    private Text deviceValueText;
+    private const int RowCode = 0, RowPlayers = 1, ConnectRow = 2, RowCount = 3;
+    private int selectedRowIndex = 0;
     private int localCount = 1;        // jugadores locales que entran con este PC (1-3)
-    private int devicePresetIdx = 0;   // combinación de dispositivos (ver OnlineLocalPlayers.Presets)
     private string currentRoomCode = "";
-    private string currentPlayerName = "Invitado";
-    private int currentColorIndex = 1;
-    private int currentSkinIndex = 0;
+    private Stage stage = Stage.Form;
 
-    private bool isEditingName = false;
     private bool isEditingCode = false;   // el código de sala solo se edita tras pulsar Enter (las flechas/WASD no escriben)
     private float inputCooldown = 0f;
     private float cursorBlinkTimer = 0f;
     private bool cursorVisible = true;
+    private readonly CoopMenuNav nav = new CoopMenuNav();
+
+    private const string DefaultLegend = "[Arriba/Abajo] Seleccionar   |   [Izq/Der] Cambiar   |   [Enter / A] Editar / Conectar   |   [Ctrl+V] Pegar   |   [Esc / B] Cancelar";
+    private const string WaitingLegend = "[Esc / B] Salir de la sala";
+
+    private static readonly Color ErrorColor = new Color(1f, 0.40f, 0.40f, 1f);
+    private static readonly Color InfoColor = new Color(0.35f, 0.85f, 1f, 1f);
+    private static readonly Color OkColor = new Color(0.35f, 1f, 0.45f, 1f);
 
     private Action onJoinedSuccessCallback;
     private Action onBackCallback;
@@ -131,12 +144,13 @@ public class CoopJoinLobbyUI : MonoBehaviour
 
         // Panel Central
         GameObject panelObj = CreateUiElement("Panel", rootCanvasObj.transform);
+        joinPanelObj = panelObj;
 
         RectTransform panelRt = panelObj.GetComponent<RectTransform>();
         panelRt.anchorMin = new Vector2(0.5f, 0.5f);
         panelRt.anchorMax = new Vector2(0.5f, 0.5f);
         panelRt.pivot = new Vector2(0.5f, 0.5f);
-        panelRt.sizeDelta = new Vector2(850f, 620f);
+        panelRt.sizeDelta = new Vector2(850f, 500f);
 
         Image pnlImg = panelObj.AddComponent<Image>();
         pnlImg.color = new Color(0.08f, 0.08f, 0.10f, 0.98f);
@@ -149,7 +163,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
         GameObject hdrObj = CreateUiElement("Title", panelObj.transform);
 
         RectTransform hdrRt = hdrObj.GetComponent<RectTransform>();
-        hdrRt.anchoredPosition = new Vector2(0f, 255f);
+        hdrRt.anchoredPosition = new Vector2(0f, 200f);
         hdrRt.sizeDelta = new Vector2(800f, 40f);
         headerTitleText = hdrObj.AddComponent<Text>();
         headerTitleText.font = gameFont;
@@ -158,13 +172,13 @@ public class CoopJoinLobbyUI : MonoBehaviour
         headerTitleText.color = new Color(1f, 0.88f, 0.45f, 1f);
         headerTitleText.text = "UNIRSE A SALA CO-OP (STEAM P2P)";
         CoopUiStyle.StyleTitle(headerTitleText);
-        CoopUiStyle.AddDivider(panelObj.transform, new Vector2(0f, 198f), 700f);
+        CoopUiStyle.AddDivider(panelObj.transform, new Vector2(0f, 143f), 700f);
 
         // Subtítulo
         GameObject subObj = CreateUiElement("Subtitle", panelObj.transform);
 
         RectTransform subRt = subObj.GetComponent<RectTransform>();
-        subRt.anchoredPosition = new Vector2(0f, 220f);
+        subRt.anchoredPosition = new Vector2(0f, 165f);
         subRt.sizeDelta = new Vector2(800f, 30f);
         headerSubtitleText = subObj.AddComponent<Text>();
         headerSubtitleText.font = gameFont;
@@ -174,38 +188,17 @@ public class CoopJoinLobbyUI : MonoBehaviour
         headerSubtitleText.text = "Introduce el Código de Sala proporcionado por el Anfitrión para entrar en su mundo";
 
         // Fila 0: Código de Sala
-        roomCodeValueText = CreateConfigRow(panelObj.transform, 0, 165f, "CÓDIGO DE SALA:", "[ HAZ CLICK O ESCRIBE AQUÍ ]");
+        roomCodeValueText = CreateConfigRow(panelObj.transform, RowCode, 95f, "CÓDIGO DE SALA:", "[ HAZ CLICK O ESCRIBE AQUÍ ]");
 
-        // Fila 1: Nombre de Jugador
-        playerNameValueText = CreateConfigRow(panelObj.transform, 1, 107f, "TU NOMBRE:", currentPlayerName);
-
-        // Fila 2: Color de Texto
-        playerColorValueText = CreateConfigRow(panelObj.transform, 2, 49f, "COLOR DE TEXTO:", "◄ Verde ►");
-
-        // Fila 3: Aspecto / Skin
-        playerSkinValueText = CreateConfigRow(panelObj.transform, 3, -9f, "ASPECTO / SKIN:", "◄ Por Defecto ►");
-
-        // Fila 4: cuántos jugadores locales entran con este PC
-        playerCountValueText = CreateConfigRow(panelObj.transform, 4, -67f, "JUGADORES EN ESTE PC:", "◄ 1 ►");
-
-        // Fila 5: dispositivo de cada jugador local (teclado / mandos)
-        deviceValueText = CreateConfigRow(panelObj.transform, 5, -125f, "DISPOSITIVOS:", "◄ Teclado + Mando ►");
-
-        // Mini preview de Skin
-        GameObject prevObj = CreateUiElement("SkinPreview", panelObj.transform);
-
-        RectTransform prRt = prevObj.GetComponent<RectTransform>();
-        prRt.anchoredPosition = new Vector2(250f, -9f);
-        prRt.sizeDelta = new Vector2(50f, 50f);
-        skinPreviewImage = prevObj.AddComponent<Image>();
-        skinPreviewImage.preserveAspect = true;
+        // Fila 1: cuántos jugadores locales entran con este PC
+        playerCountValueText = CreateConfigRow(panelObj.transform, RowPlayers, 35f, "JUGADORES EN ESTE PC:", "◄ 1 ►");
 
         // Estado / Feedback
         GameObject stObj = CreateUiElement("StatusFeedback", panelObj.transform);
 
         RectTransform stRt = stObj.GetComponent<RectTransform>();
-        stRt.anchoredPosition = new Vector2(0f, -172f);
-        stRt.sizeDelta = new Vector2(760f, 40f);
+        stRt.anchoredPosition = new Vector2(0f, -40f);
+        stRt.sizeDelta = new Vector2(780f, 60f);
         statusFeedbackText = stObj.AddComponent<Text>();
         statusFeedbackText.font = gameFont;
         statusFeedbackText.fontSize = 16;
@@ -217,8 +210,8 @@ public class CoopJoinLobbyUI : MonoBehaviour
         GameObject connBtnObj = CreateUiElement("ConnectButton", panelObj.transform);
 
         RectTransform cbRt = connBtnObj.GetComponent<RectTransform>();
-        cbRt.anchoredPosition = new Vector2(0f, -225f);
-        cbRt.sizeDelta = new Vector2(480f, 48f);
+        cbRt.anchoredPosition = new Vector2(0f, -120f);
+        cbRt.sizeDelta = new Vector2(520f, 48f);
         connectButtonBg = connBtnObj.AddComponent<Image>();
         connectButtonBg.color = new Color(0.12f, 0.28f, 0.16f, 0.95f);
         Outline cbOut = connBtnObj.AddComponent<Outline>();
@@ -227,9 +220,8 @@ public class CoopJoinLobbyUI : MonoBehaviour
 
         GameObject cbTxtObj = CreateUiElement("Text", connBtnObj.transform);
 
-
         RectTransform cbtRt = cbTxtObj.GetComponent<RectTransform>();
-        cbtRt.sizeDelta = new Vector2(460f, 45f);
+        cbtRt.sizeDelta = new Vector2(500f, 45f);
         connectButtonText = cbTxtObj.AddComponent<Text>();
         connectButtonText.font = gameFont;
         connectButtonText.fontSize = 20;
@@ -241,14 +233,17 @@ public class CoopJoinLobbyUI : MonoBehaviour
         GameObject lgdObj = CreateUiElement("Legend", panelObj.transform);
 
         RectTransform lgdRt = lgdObj.GetComponent<RectTransform>();
-        lgdRt.anchoredPosition = new Vector2(0f, -281f);
+        lgdRt.anchoredPosition = new Vector2(0f, -210f);
         lgdRt.sizeDelta = new Vector2(800f, 30f);
-        Text lgdText = lgdObj.AddComponent<Text>();
-        lgdText.font = gameFont;
-        lgdText.fontSize = 14;
-        lgdText.alignment = TextAnchor.MiddleCenter;
-        lgdText.color = new Color(0.65f, 0.65f, 0.65f, 1f);
-        lgdText.text = "[Arriba/Abajo] Seleccionar   |   [Izq/Der] Cambiar   |   [Enter] Editar / Conectar   |   [Ctrl+V] Pegar   |   [Esc] Cancelar";
+        legendText = lgdObj.AddComponent<Text>();
+        legendText.font = gameFont;
+        legendText.fontSize = 14;
+        legendText.alignment = TextAnchor.MiddleCenter;
+        legendText.color = new Color(0.65f, 0.65f, 0.65f, 1f);
+        legendText.text = DefaultLegend;
+
+        // Pantalla de personalización (misma capa / estilo; oculta hasta entrar en la sala)
+        customizeScreen = new CoopPlayerCustomizeScreen(rootCanvasObj.transform, gameFont);
 
         rootCanvasObj.SetActive(false);
     }
@@ -295,22 +290,13 @@ public class CoopJoinLobbyUI : MonoBehaviour
         BuildInterface();
         IsOpen = true;
         selectedRowIndex = 0;
-        isEditingName = false;
         isEditingCode = false;
         localCount = 1;
-        devicePresetIdx = 0;
+        stage = Stage.Form;
         inputCooldown = 0.25f;
-
-        // Cargar nombre por defecto desde Steam si está disponible
-        if (SteamManager.Initialized)
-        {
-            try
-            {
-                string steamName = SteamFriends.GetPersonaName();
-                if (!string.IsNullOrEmpty(steamName)) currentPlayerName = steamName;
-            }
-            catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "CoopJoinLobbyUI.cs:297"); }
-        }
+        customizeScreen.Hide();
+        joinPanelObj.SetActive(true);
+        SetStatus("[ Ingresa el código y presiona CONECTARSE ]", new Color(0.85f, 0.85f, 0.85f, 1f));
 
         UpdateDisplay();
         rootCanvasObj.SetActive(true);
@@ -318,20 +304,58 @@ public class CoopJoinLobbyUI : MonoBehaviour
         Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
     }
 
+    private void SetStatus(string text, Color color)
+    {
+        statusFeedbackText.text = text;
+        statusFeedbackText.color = color;
+    }
+
     /// <summary>El anfitrión aceptó la conexión pero aún está configurando la partida: se muestra el estado de espera.</summary>
     internal static void ShowWaitingForHost()
     {
-        if (_instance == null || !IsOpen) return;
-        _instance.statusFeedbackText.color = new Color(0.35f, 1f, 0.45f, 1f);
-        _instance.statusFeedbackText.text = "✔ Conectado. Esperando a que el anfitrión inicie la partida...";
+        if (_instance == null || !IsOpen || _instance.stage != Stage.Waiting) return;
+        _instance.SetStatus("✔ Conectado. Esperando a que el anfitrión inicie la partida...", OkColor);
         _instance.inputCooldown = 0.5f;
+        _instance.UpdateDisplay();
+    }
+
+    /// <summary>The host rejected the handshake (full room, version mismatch...): back to the join form with the reason.</summary>
+    internal static void NotifyRejected(string reason)
+    {
+        if (_instance == null || !IsOpen) return;
+        _instance.ReturnToForm("❌ " + (string.IsNullOrEmpty(reason) ? "El anfitrión rechazó la conexión." : reason), ErrorColor);
+    }
+
+    /// <summary>Back to the join form (lobby already left by the caller) showing <paramref name="message"/>.</summary>
+    private void ReturnToForm(string message, Color color)
+    {
+        stage = Stage.Form;
+        isEditingCode = false;
+        customizeScreen.Hide();
+        joinPanelObj.SetActive(true);
+        selectedRowIndex = ConnectRow;
+        inputCooldown = 0.3f;
+        SetStatus(message, color);
+        UpdateDisplay();
+    }
+
+    private static void LeaveLobbyIfJoined()
+    {
+        if (CoopNetworkManager.IsOnlineClient || CoopLobbyManager.State == LobbyConnectionState.JoiningLobby
+            || CoopLobbyManager.State == LobbyConnectionState.SearchingLobby)
+        {
+            CoopLobbyManager.Instance.LeaveLobby();
+        }
     }
 
     private void Close()
     {
+        // Closing the menu before the handshake was sent must not leave this PC sitting in the host's lobby.
+        if (stage == Stage.Connecting || stage == Stage.Customizing) LeaveLobbyIfJoined();
         IsOpen = false;
-        isEditingName = false;
         isEditingCode = false;
+        stage = Stage.Form;
+        customizeScreen?.Hide();
         if (rootCanvasObj != null)
         {
             rootCanvasObj.SetActive(false);
@@ -346,18 +370,42 @@ public class CoopJoinLobbyUI : MonoBehaviour
 
         float dt = Time.unscaledDeltaTime;
 
+        // Lost the room (host closed it, Steam timeout...) while customizing or waiting
+        if ((stage == Stage.Customizing || stage == Stage.Waiting) && !CoopNetworkManager.IsOnlineClient)
+        {
+            ReturnToForm("❌ Se perdió la conexión con la sala.", ErrorColor);
+            return;
+        }
+
+        if (stage == Stage.Customizing)
+        {
+            customizeScreen.Update();
+            return;
+        }
+
         // Parpadeo del cursor
         cursorBlinkTimer += dt;
         if (cursorBlinkTimer >= 0.45f)
         {
             cursorBlinkTimer = 0f;
             cursorVisible = !cursorVisible;
-            UpdateCursorVisuals();
+            if (isEditingCode) UpdateDisplay();
         }
 
         if (inputCooldown > 0f)
         {
             inputCooldown -= dt;
+            return;
+        }
+
+        if (stage == Stage.Waiting || stage == Stage.Connecting)
+        {
+            nav.Read();
+            if (nav.Cancel)
+            {
+                CoopLobbyManager.Instance.LeaveLobby();
+                ReturnToForm("Has salido de la sala.", new Color(0.85f, 0.85f, 0.85f, 1f));
+            }
             return;
         }
 
@@ -368,35 +416,19 @@ public class CoopJoinLobbyUI : MonoBehaviour
             return;
         }
 
-        // Cancelar con Escape
-        if (Input.GetKeyDown(KeyCode.Escape))
+        // Procesar edición de texto del código de sala
+        if (isEditingCode)
         {
-            if (isEditingName || isEditingCode)
+            if (Input.GetKeyDown(KeyCode.Escape))
             {
-                isEditingName = false;
                 isEditingCode = false;
                 UpdateDisplay();
+                return;
             }
-            else
-            {
-                Close();
-            }
-            return;
-        }
-
-        // Procesar edición de texto en Fila 0 (Room Code) o Fila 1 (Nombre)
-        if (selectedRowIndex == 0 && isEditingCode)
-        {
             HandleRoomCodeTyping();
             return;   // mientras se edita, ninguna tecla navega por el menú
         }
-        if (selectedRowIndex == 1 && isEditingName)
-        {
-            HandlePlayerNameTyping();
-            return;
-        }
 
-        // Navegación con teclado / mando
         HandleNavigation();
     }
 
@@ -429,130 +461,55 @@ public class CoopJoinLobbyUI : MonoBehaviour
         }
     }
 
-    private void HandlePlayerNameTyping()
-    {
-        foreach (char c in Input.inputString)
-        {
-            if (c == '\b')
-            {
-                if (currentPlayerName.Length > 0)
-                {
-                    currentPlayerName = currentPlayerName.Substring(0, currentPlayerName.Length - 1);
-                    UpdateDisplay();
-                }
-            }
-            else if (c == '\n' || c == '\r')
-            {
-                isEditingName = false;
-                UpdateDisplay();
-                return;
-            }
-            else if (!char.IsControl(c) && currentPlayerName.Length < 16)
-            {
-                currentPlayerName += c;
-                UpdateDisplay();
-            }
-        }
-    }
-
     private void HandleNavigation()
     {
-        bool up = Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W);
-        bool down = Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S);
-        bool left = Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A);
-        bool right = Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D);
-        bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
-        if (isEditingCode) return;
+        nav.Read();
 
-        if (up && !isEditingName)
+        if (nav.Cancel)
         {
-            selectedRowIndex = (selectedRowIndex - 1 + RowCount) % RowCount;
+            Close();
+            return;
+        }
+
+        if (nav.Up || nav.Down)
+        {
+            selectedRowIndex = (selectedRowIndex + (nav.Up ? -1 : 1) + RowCount) % RowCount;
             Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
             UpdateDisplay();
             return;
         }
 
-        if (down && !isEditingName)
+        if ((nav.Left || nav.Right) && selectedRowIndex == RowPlayers)
         {
-            selectedRowIndex = (selectedRowIndex + 1) % RowCount;
-            Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-            UpdateDisplay();
+            CyclePlayerCount(nav.Right ? 1 : -1);
             return;
         }
 
-        if (left)
+        if (nav.Confirm)
         {
-            if (selectedRowIndex == 2) CycleColor(-1);
-            else if (selectedRowIndex == 3) CycleSkin(-1);
-            else if (selectedRowIndex == RowPlayers) CyclePlayerCount(-1);
-            else if (selectedRowIndex == RowDevices) CycleDevices(-1);
-        }
-        else if (right)
-        {
-            if (selectedRowIndex == 2) CycleColor(1);
-            else if (selectedRowIndex == 3) CycleSkin(1);
-            else if (selectedRowIndex == RowPlayers) CyclePlayerCount(1);
-            else if (selectedRowIndex == RowDevices) CycleDevices(1);
-        }
-
-        if (enter)
-        {
-            if (selectedRowIndex == 0)
+            if (selectedRowIndex == RowCode)
             {
+                if (!nav.ConfirmFromKeyboard)
+                {
+                    // Gamepad: nothing to type with; Ctrl+V pastes the code
+                    SetStatus("Escribe el código con el teclado o pégalo con [Ctrl+V].", InfoColor);
+                    return;
+                }
                 isEditingCode = true;
                 cursorVisible = true;
                 Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ButtonPress");
                 UpdateDisplay();
             }
-            else if (selectedRowIndex == RowPlayers) CyclePlayerCount(1);
-            else if (selectedRowIndex == RowDevices) CycleDevices(1);
-            else if (selectedRowIndex == ConnectRow)
-            {
-                StartConnectionProcess();
-            }
-            else if (selectedRowIndex == 1)
-            {
-                isEditingName = !isEditingName;
-                UpdateDisplay();
-            }
+            else if (selectedRowIndex == RowPlayers) CyclePlayerCount(1, wrap: true);
+            else if (selectedRowIndex == ConnectRow) StartConnectionProcess();
         }
     }
 
-    private void CycleColor(int dir)
+    private void CyclePlayerCount(int dir, bool wrap = false)
     {
-        currentColorIndex = (currentColorIndex + dir + CoopGameConfig.Palette.Length) % CoopGameConfig.Palette.Length;
-        Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-        UpdateDisplay();
-    }
-
-    private void CyclePlayerCount(int dir)
-    {
-        localCount = Mathf.Clamp(localCount + dir, 1, OnlineLocalPlayers.Max);
-        devicePresetIdx = 0;
-        Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-        UpdateDisplay();
-    }
-
-    private void CycleDevices(int dir)
-    {
-        int n = OnlineLocalPlayers.Presets(localCount).Length;
-        devicePresetIdx = (devicePresetIdx + dir + n) % n;
-        Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
-        UpdateDisplay();
-    }
-
-    private string DevicePresetLabel()
-    {
-        OnlineLocalDevice[] preset = OnlineLocalPlayers.Presets(localCount)[Mathf.Clamp(devicePresetIdx, 0, OnlineLocalPlayers.Presets(localCount).Length - 1)];
-        if (preset.Length == 1) return OnlineLocalPlayers.DeviceName(preset[0]);
-        string label = "";
-        for (int i = 0; i < preset.Length; i++) label += (i > 0 ? "  |  " : "") + "J" + (i + 1) + ": " + OnlineLocalPlayers.DeviceName(preset[i]);
-        return label;
-    }
-
-    private void CycleSkin(int dir)
-    {
-        currentSkinIndex = (currentSkinIndex + dir + CoopGameConfig.AvailableSkins.Length) % CoopGameConfig.AvailableSkins.Length;
+        int n = localCount + dir;
+        if (wrap) n = (n - 1 + OnlineLocalPlayers.Max) % OnlineLocalPlayers.Max + 1;
+        localCount = Mathf.Clamp(n, 1, OnlineLocalPlayers.Max);
         Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
         UpdateDisplay();
     }
@@ -571,8 +528,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
             }
             currentRoomCode = clean.ToString();
             Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/EquipItem");
-            statusFeedbackText.color = Color.green;
-            statusFeedbackText.text = "✔ ¡Código pegado desde el portapapeles!";
+            SetStatus("✔ ¡Código pegado desde el portapapeles!", Color.green);
             UpdateDisplay();
         }
     }
@@ -581,98 +537,129 @@ public class CoopJoinLobbyUI : MonoBehaviour
     {
         if (string.IsNullOrEmpty(currentRoomCode) || currentRoomCode.Length < 4)
         {
-            statusFeedbackText.color = new Color(1f, 0.40f, 0.40f, 1f);
-            statusFeedbackText.text = "⚠ El código de sala debe contener al menos 4 caracteres.";
+            SetStatus("⚠ El código de sala debe contener al menos 4 caracteres.", ErrorColor);
             Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
             return;
         }
 
-        statusFeedbackText.color = new Color(0.35f, 0.85f, 1f, 1f);
-        statusFeedbackText.text = $"⏳ Conectando con la sala '{currentRoomCode}' vía Steam P2P...";
+        SetStatus($"⏳ Conectando con la sala '{currentRoomCode}' vía Steam P2P...", InfoColor);
         inputCooldown = 0.5f;
+        stage = Stage.Connecting;
+        UpdateDisplay();
 
         // Iniciar búsqueda y conexión mediante CoopLobbyManager
         CoopLobbyManager.Instance.JoinLobbyByCode(currentRoomCode, (success, message) =>
         {
-            if (success)
+            // The player cancelled (or closed the menu) while the lobby search was running
+            if (!IsOpen || stage != Stage.Connecting)
             {
-                statusFeedbackText.color = new Color(0.35f, 1f, 0.45f, 1f);
-                statusFeedbackText.text = "✔ ¡Sala encontrada! Conectando y sincronizando con el anfitrión...";
-                Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/EquipItem");
-
-                // Configurar datos cosméticos de este cliente
-                CoopGameConfig.Slots[1].Name = currentPlayerName;
-                CoopGameConfig.Slots[1].ColorIndex = currentColorIndex;
-                CoopGameConfig.Slots[1].SkinId = CoopGameConfig.AvailableSkins[currentSkinIndex].Id;
-
-                // Jugadores locales de este PC (el anfitrión asigna un puesto a cada uno)
-                OnlineLocalDevice[] preset = OnlineLocalPlayers.Presets(localCount)[Mathf.Clamp(devicePresetIdx, 0, OnlineLocalPlayers.Presets(localCount).Length - 1)];
-                OnlineLocalPlayers.Configure(currentPlayerName, currentColorIndex, CoopGameConfig.AvailableSkins[currentSkinIndex].Id, preset, CoopGameConfig.Palette.Length);
-
-                // Iniciar handshake P2P con el anfitrión
-                CoopNetworkManager.Instance.SendHandshakeRequest();
-
-                onJoinedSuccessCallback?.Invoke();
+                if (success) CoopLobbyManager.Instance.LeaveLobby();
+                return;
             }
-            else
+
+            if (!success)
             {
-                statusFeedbackText.color = new Color(1f, 0.40f, 0.40f, 1f);
-                statusFeedbackText.text = $"❌ {message}";
+                ReturnToForm($"❌ {message}", ErrorColor);
                 Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
+                return;
             }
+
+            OnLobbyJoined();
         });
+    }
+
+    /// <summary>In the host's Steam lobby: check version and capacity, then customize the local players.</summary>
+    private void OnLobbyJoined()
+    {
+        int hostProtocol = CoopLobbyManager.GetLobbyProtocolVersion();
+        if (hostProtocol >= 0 && hostProtocol != CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION)
+        {
+            CoopLobbyManager.Instance.LeaveLobby();
+            ReturnToForm($"❌ Versión de mod incompatible (anfitrión: v{hostProtocol}, tú: v{CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION}).", ErrorColor);
+            return;
+        }
+
+        int free = CoopLobbyManager.GetLobbyFreeSlots();
+        if (!CoopJoinCapacity.HasRoom(free, localCount))
+        {
+            CoopLobbyManager.Instance.LeaveLobby();
+            ReturnToForm("❌ " + CoopJoinCapacity.NotEnoughRoomMessage(free), ErrorColor);
+            Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
+            if (Main.CoopLocal != null)
+                Blasphemous.ModdingAPI.ModLog.Info($"[JoinUI] Sala sin sitio: {free} puesto(s) libre(s), {localCount} jugador(es) en este PC.", Main.CoopLocal);
+            return;
+        }
+
+        Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/EquipItem");
+        stage = Stage.Customizing;
+        isEditingCode = false;
+        joinPanelObj.SetActive(false);
+        customizeScreen.Begin(CoopOnlineProfiles.Defaults(localCount), CoopLobbyManager.ActiveRoomCode, OnCustomizationConfirmed, OnCustomizationCancelled);
+    }
+
+    private void OnCustomizationCancelled()
+    {
+        CoopLobbyManager.Instance.LeaveLobby();
+        ReturnToForm("Has salido de la sala.", new Color(0.85f, 0.85f, 0.85f, 1f));
+    }
+
+    /// <summary>Every local player confirmed: store the choices and send the handshake with the final values.</summary>
+    private void OnCustomizationConfirmed(OnlineLocalPlayer[] chosen)
+    {
+        if (!CoopNetworkManager.IsOnlineClient)
+        {
+            ReturnToForm("❌ Se perdió la conexión con la sala.", ErrorColor);
+            return;
+        }
+
+        CoopOnlineProfiles.Remember(chosen);
+        OnlineLocalPlayers.SetPlayers(chosen);
+
+        // Fallback values used when no local-player list exists (single classic player)
+        CoopGameConfig.Slots[1].Name = chosen[0].Name;
+        CoopGameConfig.Slots[1].ColorIndex = chosen[0].ColorIndex;
+        CoopGameConfig.Slots[1].SkinId = chosen[0].SkinId;
+
+        stage = Stage.Waiting;
+        joinPanelObj.SetActive(true);
+        selectedRowIndex = ConnectRow;
+        inputCooldown = 0.4f;
+        SetStatus("⏳ Enviando tus jugadores al anfitrión...", InfoColor);
+        UpdateDisplay();
+
+        CoopNetworkManager.Instance.SendHandshakeRequest();
+        onJoinedSuccessCallback?.Invoke();
     }
 
     private void UpdateDisplay()
     {
+        bool locked = stage != Stage.Form;
+        Color lockedColor = new Color(0.45f, 0.45f, 0.45f, 1f);
+
         // 0. Código de Sala
-        bool isSel0 = (selectedRowIndex == 0);
+        bool isSel0 = !locked && selectedRowIndex == RowCode;
         string codeCursor = (isEditingCode && cursorVisible) ? "|" : "";
         string displayCode = string.IsNullOrEmpty(currentRoomCode)
             ? (isEditingCode ? $"[ Escribe el código...{codeCursor} ]" : (isSel0 ? "[ Pulsa Enter para escribir ]" : "[ Sin código ]"))
             : (isEditingCode ? $"[  {currentRoomCode}{codeCursor}  ] (Enter = listo)" : $"[  {currentRoomCode}  ]");
         roomCodeValueText.text = displayCode;
-        roomCodeValueText.color = isSel0 ? new Color(1f, 0.95f, 0.35f, 1f) : new Color(0.85f, 0.85f, 0.85f, 1f);
+        roomCodeValueText.color = locked ? lockedColor : (isSel0 ? new Color(1f, 0.95f, 0.35f, 1f) : new Color(0.85f, 0.85f, 0.85f, 1f));
 
-        // 1. Nombre
-        bool isSel1 = (selectedRowIndex == 1);
-        string nameCursor = (isEditingName && cursorVisible) ? "|" : "";
-        playerNameValueText.text = isEditingName ? $"[ {currentPlayerName}{nameCursor} ] (Presiona Enter)" : $"[ {currentPlayerName} ]";
-        playerNameValueText.color = isSel1 ? new Color(1f, 0.92f, 0.45f, 1f) : Color.white;
-
-        // 2. Color
-        bool isSel2 = (selectedRowIndex == 2);
-        var pal = CoopGameConfig.Palette[currentColorIndex];
-        playerColorValueText.text = isSel2 ? $"◄  {pal.Name}  ►" : pal.Name;
-        playerColorValueText.color = pal.Color;
-
-        // 3. Skin
-        bool isSel3 = (selectedRowIndex == 3);
-        var skin = CoopGameConfig.AvailableSkins[currentSkinIndex];
-        playerSkinValueText.text = isSel3 ? $"◄  {skin.Name}  ►" : skin.Name;
-        playerSkinValueText.color = isSel3 ? new Color(1f, 0.90f, 0.40f, 1f) : Color.white;
-
-        // 4. Botón Conectar
-        // 4. Jugadores locales y 5. dispositivos
-        bool isSelP = (selectedRowIndex == RowPlayers);
+        // 1. Jugadores locales
+        bool isSelP = !locked && selectedRowIndex == RowPlayers;
         playerCountValueText.text = isSelP ? $"◄  {localCount}  ►" : localCount.ToString();
-        playerCountValueText.color = isSelP ? new Color(1f, 0.90f, 0.40f, 1f) : Color.white;
-        bool isSelD = (selectedRowIndex == RowDevices);
-        string devLabel = DevicePresetLabel();
-        deviceValueText.text = isSelD ? $"◄  {devLabel}  ►" : devLabel;
-        deviceValueText.color = isSelD ? new Color(1f, 0.90f, 0.40f, 1f) : Color.white;
+        playerCountValueText.color = locked ? lockedColor : (isSelP ? new Color(1f, 0.90f, 0.40f, 1f) : Color.white);
 
-        // 6. Botón Conectar
-        bool isSel4 = (selectedRowIndex == ConnectRow);
-        connectButtonBg.color = isSel4 ? new Color(0.20f, 0.55f, 0.28f, 1f) : new Color(0.12f, 0.28f, 0.16f, 0.95f);
-        connectButtonText.color = isSel4 ? Color.yellow : Color.white;
-    }
-
-    private void UpdateCursorVisuals()
-    {
-        if (isEditingCode || isEditingName)
+        // 2. Botón Conectar
+        bool isSelC = selectedRowIndex == ConnectRow;
+        connectButtonBg.color = isSelC ? new Color(0.20f, 0.55f, 0.28f, 1f) : new Color(0.12f, 0.28f, 0.16f, 0.95f);
+        connectButtonText.color = isSelC ? Color.yellow : Color.white;
+        switch (stage)
         {
-            UpdateDisplay();
+            case Stage.Connecting: connectButtonText.text = "CONECTANDO..."; break;
+            case Stage.Waiting: connectButtonText.text = "EN LA SALA (ESPERANDO AL ANFITRIÓN)"; break;
+            default: connectButtonText.text = "CONECTARSE (ENTER)"; break;
         }
+        legendText.text = locked ? WaitingLegend : DefaultLegend;
     }
 }

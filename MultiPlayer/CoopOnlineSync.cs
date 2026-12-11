@@ -56,15 +56,46 @@ internal static class CoopOnlineSync
                 int color = r.ReadByte();
                 string skin = r.ReadString();
                 if (i >= 4) continue;
-                // Los puestos de ESTE cliente conservan lo que él mismo eligió
-                if (CoopNetworkManager.IsLocalSlot(i)) continue;
                 var s = CoopGameConfig.Slots[i];
+                // Los puestos de ESTE cliente conservan el nombre y la skin que él mismo eligió (the host may still
+                // impose the label color when it preset that slot, so the color always comes from the host).
+                if (CoopNetworkManager.IsLocalSlot(i))
+                {
+                    s.ColorIndex = color;
+                    ApplyLocalPlayerToSlot(i, includeColor: false);
+                    continue;
+                }
                 if (!string.IsNullOrEmpty(name)) s.Name = name;
                 s.ColorIndex = color;
                 if (!string.IsNullOrEmpty(skin)) s.SkinId = skin;
             }
         }
         CoopClientWorldSync.Instance?.RefreshPuppetCosmetics();
+    }
+
+    /// <summary>
+    /// Client: copies this PC's own online players (OnlineLocalPlayers) into CoopGameConfig.Slots of their assigned
+    /// host slots, so the puppets that represent them show the chosen name / color / skin, and refreshes the puppets.
+    /// </summary>
+    internal static void ApplyLocalPlayersToSlots()
+    {
+        if (!CoopNetworkManager.IsOnlineClient) return;
+        for (int i = 0; i < OnlineLocalPlayers.Count; i++)
+        {
+            int slot = OnlineLocalPlayers.All[i].Slot;
+            if (slot >= 0 && slot < 4) ApplyLocalPlayerToSlot(slot, includeColor: true);
+        }
+        CoopClientWorldSync.Instance?.RefreshPuppetCosmetics();
+    }
+
+    private static void ApplyLocalPlayerToSlot(int slot, bool includeColor)
+    {
+        OnlineLocalPlayer lp = OnlineLocalPlayers.BySlot(slot);
+        if (lp == null) return;
+        var s = CoopGameConfig.Slots[slot];
+        if (!string.IsNullOrEmpty(lp.Name)) s.Name = lp.Name;
+        if (includeColor) s.ColorIndex = Mathf.Clamp(lp.ColorIndex, 0, CoopGameConfig.Palette.Length - 1);
+        if (!string.IsNullOrEmpty(lp.SkinId)) s.SkinId = lp.SkinId;
     }
 
     // ------------------------------------------------------------------ Prie-dieus encendidos

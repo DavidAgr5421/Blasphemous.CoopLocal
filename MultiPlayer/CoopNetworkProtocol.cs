@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 using UnityEngine;
@@ -26,7 +26,35 @@ public enum CoopPacketType : byte
     PrieDieuState = 40,
     SceneState = 41,
     PrieDieuAnim = 42,
-    Disconnect = 99
+    Disconnect = 99,
+    /// <summary>Client -> host: an online player changed its name / color / skin (see CoopCosmeticsCodec).</summary>
+    PlayerCosmetics = CoopCosmeticsCodec.PacketCosmetics,
+    /// <summary>Host -> client: enemy-scaling clones created on the host (see EnemyCloneCodec).</summary>
+    EnemySpawnClone = EnemyCloneCodec.PacketSpawnClone,
+    /// <summary>Host -> client: enemies created at runtime on the host (see EnemyDynamicCodec).</summary>
+    EnemySpawnDynamic = EnemyDynamicCodec.PacketSpawnDynamic,
+    /// <summary>Host -> client (unreliable): boss animators / child parts / renderers (see BossPartsCodec).</summary>
+    EnemyBossParts = BossPartsCodec.PacketBossParts,
+    /// <summary>Host -> client (reliable): enemy attack objects activated on the host (see AttackMirrorCodec).</summary>
+    AttackSpawn = AttackMirrorCodec.PacketAttackSpawn,
+    /// <summary>Host -> client (unreliable): transform / animator state of mirrored attack objects.</summary>
+    AttackUpdate = AttackMirrorCodec.PacketAttackUpdate,
+    /// <summary>Host -> client (reliable): mirrored attack objects that ended on the host.</summary>
+    AttackDespawn = AttackMirrorCodec.PacketAttackDespawn,
+    /// <summary>Host -> client: sounds of enemy / boss attack code (see AttackSoundCodec); loop start / stop reliable.</summary>
+    AttackSound = AttackSoundCodec.PacketSound,
+    /// <summary>Host -> client: RTT probe (see CoopRttCodec); the client echoes it as RttPong.</summary>
+    RttPing = CoopSessionPackets.PacketRttPing,
+    /// <summary>Client -> host: echo of RttPing (the host measures the client's ping).</summary>
+    RttPong = CoopSessionPackets.PacketRttPong,
+    /// <summary>Host -> client: every player of the session with device and ping (see CoopRosterCodec).</summary>
+    SessionRoster = CoopSessionPackets.PacketRoster,
+    /// <summary>Host -> client (reliable): one hit on an enemy or player, for client hit feedback (see HitEventCodec).</summary>
+    HitEvent = HitEventCodec.PacketHitEvent,
+    /// <summary>Client -> host (unreliable, 30 Hz): position / velocity / animator of the client's own main player (see ClientMovementCodec).</summary>
+    ClientOwnState = ClientMovementCodec.PacketClientOwnState,
+    /// <summary>Host -> client (reliable): the host overrides the position of the client's own main player (see ClientMovementCodec).</summary>
+    ClientCorrection = ClientMovementCodec.PacketClientCorrection
 }
 
 [Flags]
@@ -74,6 +102,9 @@ public struct PlayerStateSync
     public int Purge;
     public byte Flasks;
     public bool IsDead;
+    /// <summary>Host-measured velocity (units/s), sent as short (x100) on the wire; used by SnapshotInterpolator.</summary>
+    public float VelX;
+    public float VelY;
 }
 
 public class WorldStateData
@@ -296,6 +327,8 @@ public static class CoopNetworkProtocol
                 writer.Write(p.Purge);
                 writer.Write(p.Flasks);
                 writer.Write(p.IsDead);
+                writer.Write(EncodeVelocity(p.VelX));
+                writer.Write(EncodeVelocity(p.VelY));
             }
             return ms.ToArray();
         }
@@ -328,15 +361,32 @@ public static class CoopNetworkProtocol
                 p.Purge = reader.ReadInt32();
                 p.Flasks = reader.ReadByte();
                 p.IsDead = reader.ReadBoolean();
+                p.VelX = reader.ReadInt16() / 100f;
+                p.VelY = reader.ReadInt16() / 100f;
                 state.Players[i] = p;
             }
             return state;
         }
     }
 
+    /// <summary>Velocity (units/s) to the wire short: x100, rounded and clamped to the short range (about +-327 units/s).</summary>
+    internal static short EncodeVelocity(float v)
+    {
+        if (float.IsNaN(v)) return 0;
+        double scaled = Math.Round(v * 100.0);
+        return (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, scaled));
+    }
+
     // --- Enemy sync (v2) ---
 
-    public const int MAX_ENEMIES_PER_STATE_PACKET = 60;
+    /// <summary>Wire size of an EnemyState packet header: type (1) + sequence (2) + scene hash (2) + count (1).</summary>
+    private const int EnemyStateHeaderBytes = 6;
+    /// <summary>Wire size of one EnemyStateEntry: netId (4) + x (4) + y (4) + flags (1) + anim hash (4) + norm time (1) + hp (2).</summary>
+    private const int EnemyStateEntryBytes = 20;
+    /// <summary>Payload budget per state packet (safely under the Steam P2P 1200-byte limit).</summary>
+    private const int EnemyStatePayloadBudget = 1150;
+    /// <summary>(1150 - 6) / 20 = 57 entries, so one packet is at most 1146 bytes (60 entries would be 1206).</summary>
+    public const int MAX_ENEMIES_PER_STATE_PACKET = (EnemyStatePayloadBudget - EnemyStateHeaderBytes) / EnemyStateEntryBytes;
 
     /// <summary>Splits a list of entries into chunks of at most MAX_ENEMIES_PER_STATE_PACKET.</summary>
     public static System.Collections.Generic.List<EnemyStateEntry[]> ChunkEnemyStates(System.Collections.Generic.IList<EnemyStateEntry> all)

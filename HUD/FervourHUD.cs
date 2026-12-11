@@ -91,10 +91,20 @@ internal static class CoopFervourBars
         {
             if (originalCache == null)
             {
-                originalCache = UnityEngine.Object.FindObjectOfType<PlayerFervour>();
+                originalCache = FindVanillaFervour();
             }
             return originalCache;
         }
+    }
+
+    // The vanilla fervour bar, never one of the clones this mod made.
+    private static PlayerFervour FindVanillaFervour()
+    {
+        foreach (PlayerFervour candidate in UnityEngine.Object.FindObjectsOfType<PlayerFervour>())
+        {
+            if (!RemoteHudSource.IsCloneRoot(candidate.transform)) return candidate;
+        }
+        return null;
     }
 
     internal static RectTransform P1FervourRect
@@ -108,22 +118,22 @@ internal static class CoopFervourBars
         }
     }
 
+    /// <summary>Slot of a fervour bar this mod cloned (slot 0 exists only on the online client); -1 for the vanilla P1 bar.</summary>
     internal static int GetSlotForInstance(PlayerFervour fervour)
     {
         if (fervour == null) return -1;
-        for (int i = 1; i < slots.Length; i++)
+        for (int i = 0; i < slots.Length; i++)
         {
             if (slots[i] != null && slots[i].Instance == fervour)
                 return i;
         }
-        if (fervour == OriginalFervour) return 0;
         return -1;
     }
 
     internal static int GetSlotForFlaskInstance(PlayerFlask flask)
     {
         if (flask == null) return -1;
-        for (int i = 1; i < slots.Length; i++)
+        for (int i = 0; i < slots.Length; i++)
         {
             if (slots[i] != null && slots[i].FlaskInstance == flask)
                 return i;
@@ -133,7 +143,7 @@ internal static class CoopFervourBars
 
     internal static void BringToFrontAll()
     {
-        for (int i = 1; i < slots.Length; i++)
+        for (int i = 0; i < slots.Length; i++)
         {
             slots[i]?.BringToFront();
         }
@@ -141,7 +151,7 @@ internal static class CoopFervourBars
 
     internal static void SetVisibleAll(bool visible, bool instant = false)
     {
-        for (int i = 1; i < slots.Length; i++)
+        for (int i = 0; i < slots.Length; i++)
         {
             slots[i]?.SetVisible(visible, instant);
         }
@@ -149,7 +159,7 @@ internal static class CoopFervourBars
 
     internal static void DestroySlot(int slotIndex)
     {
-        if (slotIndex <= 0 || slotIndex >= slots.Length) return;
+        if (slotIndex < 0 || slotIndex >= slots.Length) return;
         FervourBarSlotInfo slot = slots[slotIndex];
         if (slot?.InstanceRoot != null)
         {
@@ -167,9 +177,15 @@ internal static class CoopFervourBars
         "Fervour Bar", "Flask", "PrayerDetail", "PrayerDetail PE02", "Spark", "PrayerTimer", "Image Fore"
     };
 
-    internal static void EnsureCreated(int slotIndex, Penitent penitent)
+    /// <summary>
+    /// Creates the fervour bar of one slot. Returns false when nothing was created: the vanilla bar or the slot's penitent
+    /// is not ready yet (CoopPlayers.TickGuestHudRetry retries). Never binds a slot to Core.Logic.Penitent (P1).
+    /// </summary>
+    internal static bool EnsureCreated(int slotIndex, Penitent penitent)
     {
-        if (slotIndex <= 0 || slotIndex >= slots.Length) return;
+        if (slotIndex < 0 || slotIndex >= slots.Length) return false;
+        // Slot 0 (host P1) gets a clone only on the online client, where the vanilla bar shows this PC's own player.
+        if (slotIndex == 0 && !Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient) return false;
         FervourBarSlotInfo slot = slots[slotIndex];
 
         if (slot.InstanceRoot != null)
@@ -181,21 +197,8 @@ internal static class CoopFervourBars
         }
 
         PlayerFervour original = OriginalFervour;
-        if (original == null)
-        {
-            DashParryDebugLog.Log($"CoopFervourBars.EnsureCreated: cancelado para P{slotIndex + 1} - original={original != null}");
-            return;
-        }
-
-        if (penitent == null)
-        {
-            penitent = Core.Logic?.Penitent;
-            if (penitent == null)
-            {
-                DashParryDebugLog.Log($"CoopFervourBars.EnsureCreated: cancelado para P{slotIndex + 1} - penitent nulo");
-                return;
-            }
-        }
+        if (original == null) return false;
+        if (penitent == null) return false;
 
         Canvas canvas = original.GetComponentInParent<Canvas>();
         while (canvas != null && canvas.transform.parent != null)
@@ -247,7 +250,7 @@ internal static class CoopFervourBars
         {
             bool is3Plus = CoopGameConfig.IsHudLayout3Plus;
             // Ancla, posición y escala salen del contexto del jugador (layout guardado + modo 2P / 3-4P).
-            CoopPlayerContext.HudPlacement placement = CoopPlayers.Get(slotIndex).GetHudPlacement(CoopPlayerContext.HudElement.Fervour, is3Plus);
+            CoopPlayerContext.HudPlacement placement = CoopPlayers.Get(CoopHealthBars.PlacementIndexFor(slotIndex)).GetHudPlacement(CoopPlayerContext.HudElement.Fervour, is3Plus);
             rect.anchorMin = placement.Anchor;
             rect.anchorMax = placement.Anchor;
             rect.pivot = placement.Anchor;
@@ -276,6 +279,10 @@ internal static class CoopFervourBars
             if (CalculateBarSizeMethod != null) CalculateBarSizeMethod.Invoke(slot.Instance, null);
             if (CalculateFillsBarsMethod != null) CalculateFillsBarsMethod.Invoke(slot.Instance, null);
         }
+
+        // Same as the health bar: reveal now if the vanilla HUD is already showing (see CoopHealthBars.EnsureCreated).
+        if (Player2HudFadeSync.ShouldP2HudBeVisible()) slot.SetVisible(true, instant: true);
+        return true;
     }
 
     internal static void UpdatePositionAttachedToHealth(int slotIndex, Vector2 healthPos, float healthScale)
@@ -336,10 +343,9 @@ internal static class PlayerFervour_BarTarget_P2_Patch
     private static void Postfix(PlayerFervour __instance, ref float __result)
     {
         int slot = CoopFervourBars.GetSlotForInstance(__instance);
-        if (slot <= 0) return;
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        __result = (p != null && p.Stats != null && p.Stats.Fervour != null && p.Stats.Fervour.CurrentMaxWithoutFactor > 0f)
-            ? p.Stats.Fervour.Current / p.Stats.Fervour.CurrentMaxWithoutFactor
+        if (slot < 0) return;
+        __result = (RemoteHudSource.TryFervour(slot, out float current, out float maxWithoutFactor, out _) && maxWithoutFactor > 0f)
+            ? current / maxWithoutFactor
             : 0f;
     }
 }
@@ -365,17 +371,18 @@ internal static class PlayerFervour_Update_P2_Patch
     private static bool Prefix(PlayerFervour __instance)
     {
         int slot = CoopFervourBars.GetSlotForInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return true;
         }
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        if (p == null || p.Stats == null || p.Stats.Fervour == null)
+        if (!RemoteHudSource.TryFervour(slot, out float current, out float maxWithoutFactor, out _))
         {
             return false;
         }
 
-        PrayerUse prayerCast = p.PrayerCast;
+        // Prayer casts are not part of the synced state: on the online client the prayer overlay stays off.
+        Penitent caster = RemoteHudSource.UsesHostVitals ? null : CoopPlayerRegistry.GetPenitent(slot);
+        PrayerUse prayerCast = caster != null ? caster.PrayerCast : null;
         bool isUsing = prayerCast != null && prayerCast.IsUsingAbility;
         bool useStocksOfHealth = Core.PenitenceManager.UseStocksOfHealth;
         ((GameObject)NormalPrayerInUseField.GetValue(__instance)).SetActive(isUsing && !useStocksOfHealth);
@@ -384,9 +391,7 @@ internal static class PlayerFervour_Update_P2_Patch
         float castFillAmount = isUsing ? 1f - prayerCast.GetPercentTimeCasting() : 0f;
         ((Image)PrayerTimerField.GetValue(__instance)).fillAmount = castFillAmount;
 
-        float barTarget = p.Stats.Fervour.CurrentMaxWithoutFactor > 0f
-            ? p.Stats.Fervour.Current / p.Stats.Fervour.CurrentMaxWithoutFactor
-            : 0f;
+        float barTarget = maxWithoutFactor > 0f ? current / maxWithoutFactor : 0f;
         float lastValue = (float)LastValueField.GetValue(__instance);
         if (!Mathf.Approximately(lastValue, barTarget))
         {
@@ -399,11 +404,10 @@ internal static class PlayerFervour_Update_P2_Patch
         CalculateMarksMethod.Invoke(__instance, null);
         CalculateNotEnoughMethod.Invoke(__instance, null);
 
-        float maxFervour = p.Stats.Fervour.CurrentMaxWithoutFactor;
         float lastMaxFervour = (float)LastMaxFervourField.GetValue(__instance);
-        if (!Mathf.Approximately(maxFervour, lastMaxFervour))
+        if (!Mathf.Approximately(maxWithoutFactor, lastMaxFervour))
         {
-            LastMaxFervourField.SetValue(__instance, maxFervour);
+            LastMaxFervourField.SetValue(__instance, maxWithoutFactor);
             CalculateBarPentaltyMethod.Invoke(__instance, null);
         }
         return false;
@@ -426,17 +430,15 @@ internal static class PlayerFervour_CalculateBarSize_P2_Patch
     private static bool Prefix(PlayerFervour __instance)
     {
         int slot = CoopFervourBars.GetSlotForInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return true;
         }
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        if (p == null || p.Stats == null || p.Stats.Fervour == null)
+        if (!RemoteHudSource.TryFervour(slot, out _, out float maxWithoutFactor, out _))
         {
             return false;
         }
 
-        float maxWithoutFactor = p.Stats.Fervour.CurrentMaxWithoutFactor;
         float lastBarWidth = (float)LastBarWidthField.GetValue(__instance);
         if (maxWithoutFactor == lastBarWidth)
         {
@@ -479,18 +481,16 @@ internal static class PlayerFervour_CalculateFillsBars_P2_Patch
     private static bool Prefix(PlayerFervour __instance)
     {
         int slot = CoopFervourBars.GetSlotForInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return true;
         }
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        if (p == null || p.Stats == null || p.Stats.Fervour == null)
+        if (!RemoteHudSource.TryFervour(slot, out float current, out float maxWithoutFactor, out _))
         {
             return false;
         }
 
-        float barTarget = p.Stats.Fervour.Current / p.Stats.Fervour.CurrentMaxWithoutFactor;
-        float maxWithoutFactor = p.Stats.Fervour.CurrentMaxWithoutFactor;
+        float barTarget = current / maxWithoutFactor;
         float timeElapsed = (float)TimeElapsedField.GetValue(__instance) + Time.deltaTime;
         TimeElapsedField.SetValue(__instance, timeElapsed);
 
@@ -560,28 +560,37 @@ internal static class PlayerFervour_CalculateMarks_P2_Patch
     private static bool Prefix(PlayerFervour __instance)
     {
         int slot = CoopFervourBars.GetSlotForInstance(__instance);
-        if (slot <= 0)
+        if (slot < 0)
         {
             return true;
         }
-        Penitent p = CoopPlayerRegistry.GetPenitent(slot);
-        if (p == null || p.Stats == null || p.Stats.Fervour == null)
+        if (!RemoteHudSource.TryFervour(slot, out float current, out float maxWithoutFactor, out float maxWithFactor))
         {
             return false;
         }
 
         int num = 0;
         float num2 = 0f;
-        Framework.Inventory.Prayer prayerInSlot = (slot == 1)
-            ? Player2InventoryManager.GetEquippedPrayerObj()
-            : Player2InventoryManager.GetEquippedPrayerObj(slot);
-        int num3 = prayerInSlot != null ? prayerInSlot.fervourNeeded + (int)p.Stats.PrayerCostAddition.Final : 0;
+        // The prayer segment size needs the remote player's equipped prayer and its cost addition, which are not synced:
+        // on the online client the bar shows no prayer segments.
+        int num3 = 0;
+        if (!RemoteHudSource.UsesHostVitals)
+        {
+            Penitent owner = CoopPlayerRegistry.GetPenitent(slot);
+            Framework.Inventory.Prayer prayerInSlot = (slot == 1)
+                ? Player2InventoryManager.GetEquippedPrayerObj()
+                : Player2InventoryManager.GetEquippedPrayerObj(slot);
+            if (owner != null && owner.Stats != null && prayerInSlot != null)
+            {
+                num3 = prayerInSlot.fervourNeeded + (int)owner.Stats.PrayerCostAddition.Final;
+            }
+        }
         Image fillExactFull = (Image)FillExactFullField.GetValue(__instance);
         if (num3 > 0)
         {
-            num = (int)p.Stats.Fervour.CurrentMax / num3;
-            num2 = (int)p.Stats.Fervour.Current / num3;
-            fillExactFull.fillAmount = num2 * num3 / p.Stats.Fervour.CurrentMaxWithoutFactor;
+            num = (int)maxWithFactor / num3;
+            num2 = (int)current / num3;
+            fillExactFull.fillAmount = num2 * num3 / maxWithoutFactor;
         }
         else
         {
@@ -589,7 +598,7 @@ internal static class PlayerFervour_CalculateMarks_P2_Patch
         }
 
         float epsilonToShowLastBar = (float)EpsilonToShowLastBarField.GetValue(__instance);
-        bool showLastBar = p.Stats.Fervour.CurrentMax - num3 * num > epsilonToShowLastBar;
+        bool showLastBar = maxWithFactor - num3 * num > epsilonToShowLastBar;
         bool skippedAnimReset = false;
         float restPosition = -num3 + 1f;
 

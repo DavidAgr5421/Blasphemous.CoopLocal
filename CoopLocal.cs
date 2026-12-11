@@ -161,6 +161,7 @@ public class CoopLocal : BlasMod
         PenitentOrphanGuard.EnsureCreated();
         CoopInputEdgePump.EnsureCreated();
         CoopUpdater.EnsureCreated();
+        MultiPlayer.CoopHitEvents.EnsureSubscribed();
         Player2InventoryManager.SyncAllVanillaInventoryToCoopPlayers();
 
 
@@ -299,6 +300,9 @@ public class CoopLocal : BlasMod
         LastDoorTransitionTime = Time.time;
         DoorTransitionGuard.ResetOnLevelLoaded();
         Reflect.LogSummary();
+        // Scene-placed enemies (bosses...) get deterministic ids before scaling clones are made and SceneReady is sent.
+        if (MultiPlayer.CoopNetworkManager.IsOnlineHost || MultiPlayer.CoopNetworkManager.IsOnlineClient)
+            MultiPlayer.EnemySyncRegistry.RegisterScenePlaced();
         Combat.CoopEnemyScaling.OnLevelLoaded();
         MultiPlayer.EnemySyncRegistry.OnLevelLoadedLog();
         MultiPlayer.EnemySyncClient.SendSceneReady();
@@ -434,6 +438,14 @@ public class CoopLocal : BlasMod
 
 
 
+        // Online client: every player (including this PC's own local players) is a puppet driven by the host's
+        // WorldState (CoopClientWorldSync). No real guest Penitents are spawned here and the hidden local P1 gets no label.
+        if (Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient)
+        {
+            PrepareOnlineClientLocalPlayer(p1);
+            return;
+        }
+
         // [SpawnDiag] solo logs: confirma PlayerCount al llegar al spawn de P1 (antes del early return)
         Blasphemous.ModdingAPI.ModLog.Info($"[SpawnDiag] OnPlayerSpawn PlayerCount={CoopGameConfig.PlayerCount} IsCoopEnabled={CoopGameConfig.IsCoopEnabled}", Main.CoopLocal);
 
@@ -526,6 +538,8 @@ public class CoopLocal : BlasMod
 
         }
 
+        // Drop the destroyed guest from the registry now; the respawn registers the new Penitent (SpawnSingleGuestPlayer).
+        if (slot >= 1) CoopPlayerRegistry.UnregisterInstance(slot);
         Object.Destroy(p.gameObject);
 
     }
@@ -618,9 +632,39 @@ public class CoopLocal : BlasMod
 
 
 
+    /// <summary>
+    /// Online client: the local P1 stays alive but hidden (its sprite is replaced by this PC's puppet). Keep it registered
+    /// as P1 and make sure it carries no floating name label (the puppet draws the visible one).
+    /// </summary>
+    private static void PrepareOnlineClientLocalPlayer(Penitent p1)
+
+    {
+
+        if (p1 == null) return;
+
+        CoopPlayerRegistry.RegisterInstance(0, p1);
+
+        RemoveNameLabel(p1.transform);
+
+    }
+
+
+
     internal static void SpawnAllGuestPlayers(Penitent p1)
 
     {
+
+        if (Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient)
+
+        {
+
+            PrepareOnlineClientLocalPlayer(p1);
+
+            return;
+
+        }
+
+
 
         if (!CoopGameConfig.IsCoopEnabled || CoopGameConfig.PlayerCount < 2)
 
@@ -739,12 +783,13 @@ public class CoopLocal : BlasMod
         foreach (CoopPlayerContext ctx in CoopPlayers.All) ctx.DestroyHud();
         CoopPurgeHUD.DestroyAll();
 
+        // Health and fervour bars are built for every present guest in both layouts (not only P2).
         if (!CoopGameConfig.IsHudLayout3Plus)
         {
             Player2HudFadeSync.RestoreVanillaRightPartIn2P();
+            foreach (CoopPlayerContext ctx in CoopPlayers.ActiveGuests) ctx.EnsureGuestBars();
             if (Player2 != null)
             {
-                CoopPlayers.Get(1).EnsureGuestBars();
                 Player2PurgePoints.EnsureCreated(Player2);
             }
             else
@@ -785,6 +830,8 @@ public class CoopLocal : BlasMod
     {
 
         if (slotIndex < 1 || slotIndex > 3) return;
+
+        if (Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient) return;
 
         if (GetPlayer(slotIndex) != null) return;
 
@@ -1005,7 +1052,19 @@ public class CoopLocal : BlasMod
 
         CoopSaveManager.ApplyConfigToGame(CoopSaveManager.CurrentSave);
 
+        // Primer ingreso online: copiar la progresion del anfitrion ANTES de EnsureSynced (aplica el baseline) y de las
+        // recargas de Player2SkillManager/Player2InventoryManager (releen del disco; por eso se guarda dentro de CopyFromHost).
+        // Consumido una sola vez por union (ver HandleHandshakeRequest); un respawn posterior no lo vuelve a copiar.
+        bool freshCopied = false;
+        int freshSaveSlot = -1;
+        if (Player2ProgressionSync.TakePendingFreshJoin(slotIndex) && CoopSettings.CopyHostProgressionOnJoin)
+        {
+            freshSaveSlot = PersistentManager.GetAutomaticSlot();
+            freshCopied = Player2ProgressionSync.CopyFromHost(slotIndex, p1, freshSaveSlot);
+        }
+
         Player2StatsSync.EnsureSynced(p1, guest, slotIndex);
+        if (freshCopied) Player2ProgressionSync.ReconcileAfterApply(slotIndex, p1, guest, freshSaveSlot);
 
         Player2SkillManager.EnsureLoadedForCurrentSlot();
 
@@ -1107,11 +1166,32 @@ public class CoopLocal : BlasMod
 
     {
 
-        if (penitent.transform.Find(NameLabelChildName) != null)
+        if (penitent == null) return;
+
+        AddNameLabel(penitent.transform, label, color, outlineColor);
+
+    }
+
+
+
+    /// <summary>
+    /// Creates the floating name label (game TMP font, fixed world height, outline ring, "Player" sorting) under
+    /// <paramref name="parent"/>. Shared by real Penitents and the online client's puppets so both look identical.
+    /// Returns the label root (existing one if already present).
+    /// </summary>
+    internal static Transform AddNameLabel(Transform parent, string label, Color32 color, Color? outlineColor = null)
+
+    {
+
+        if (parent == null) return null;
+
+        Transform existing = parent.Find(NameLabelChildName);
+
+        if (existing != null)
 
         {
 
-            return;
+            return existing;
 
         }
 
@@ -1119,7 +1199,7 @@ public class CoopLocal : BlasMod
 
         GameObject labelObject = new GameObject(NameLabelChildName);
 
-        labelObject.transform.SetParent(penitent.transform, worldPositionStays: false);
+        labelObject.transform.SetParent(parent, worldPositionStays: false);
 
         labelObject.transform.localPosition = new Vector3(0f, 2.3f, 0f);
 
@@ -1177,6 +1257,8 @@ public class CoopLocal : BlasMod
 
         CreateLabelTextMesh(labelObject, label, color, sortingOrder: 100);
 
+        return labelObject.transform;
+
     }
 
 
@@ -1187,13 +1269,62 @@ public class CoopLocal : BlasMod
 
         if (penitent == null) return;
 
-        Transform labelTr = penitent.transform.Find(NameLabelChildName);
+        UpdateNameLabel(penitent.transform, label, color, outlineColor);
+
+    }
+
+
+
+    /// <summary>
+    /// Re-applies a slot's configured name/color/skin (CoopGameConfig.Slots) to the registry and, if the guest is already
+    /// spawned, to its name label and palette swapper. Used when an online guest sends or changes its cosmetics.
+    /// </summary>
+    internal static void RefreshGuestCosmetics(int slotIndex)
+
+    {
+
+        CoopGameConfig.ApplyToRegistry();
+
+        if (slotIndex < 1 || slotIndex > 3) return;
+
+        Penitent guest = GetPlayer(slotIndex);
+
+        if (guest == null) return;
+
+        UpdateNameLabel(guest, CoopPlayerRegistry.GetDisplayName(slotIndex), CoopPlayerRegistry.GetLabelColor(slotIndex), outlineColor: CoopPlayerRegistry.GetOutlineColor(slotIndex));
+
+    }
+
+
+
+    /// <summary>Removes the floating name label from <paramref name="parent"/>, if any.</summary>
+    internal static void RemoveNameLabel(Transform parent)
+
+    {
+
+        if (parent == null) return;
+
+        Transform labelTr = parent.Find(NameLabelChildName);
+
+        if (labelTr != null) Object.Destroy(labelTr.gameObject);
+
+    }
+
+
+
+    internal static void UpdateNameLabel(Transform parent, string label, Color32 color, Color? outlineColor = null)
+
+    {
+
+        if (parent == null) return;
+
+        Transform labelTr = parent.Find(NameLabelChildName);
 
         if (labelTr == null)
 
         {
 
-            AddNameLabel(penitent, label, color, outlineColor);
+            AddNameLabel(parent, label, color, outlineColor);
 
             return;
 

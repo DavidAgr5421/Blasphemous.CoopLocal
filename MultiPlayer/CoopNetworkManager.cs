@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Steamworks;
 using UnityEngine;
@@ -14,6 +14,8 @@ namespace Blasphemous.CoopLocal.MultiPlayer;
 public class CoopNetworkManager : MonoBehaviour
 {
     private static CoopNetworkManager _instance;
+    // Set on application quit: Steamworks is being torn down, so no further Steam calls (SteamManager re-init or P2P sends).
+    private static bool _quitting;
     public static CoopNetworkManager Instance
     {
         get
@@ -56,6 +58,20 @@ public class CoopNetworkManager : MonoBehaviour
         public CSteamID SteamId;
         public List<int> Slots = new List<int>();
         public float LastPacketTime;
+        /// <summary>Slots whose label color was preset by the host (RemoteSteam reserved before the guest joined): the guest cannot change it.</summary>
+        public HashSet<int> HostColorSlots = new HashSet<int>();
+        /// <summary>OnlineLocalDevice (byte) each of the client's slots plays with (handshake / cosmetics updates).</summary>
+        public Dictionary<int, byte> SlotDevices = new Dictionary<int, byte>();
+        /// <summary>Round-trip time in ms measured by the host (RttPing / RttPong): median of the last accepted samples, -1 until the first one.</summary>
+        public int PingMs = -1;
+        /// <summary>Probes sent to this client and not answered yet (sequence, host send ms), oldest first.</summary>
+        public readonly List<KeyValuePair<uint, uint>> PendingRttProbes = new List<KeyValuePair<uint, uint>>();
+        /// <summary>Last accepted RTT samples in ms (see CoopRttCodec.SampleWindow).</summary>
+        public readonly List<int> RttSamples = new List<int>();
+        /// <summary>Order in which this PC joined the session (1 = first client PC); shown in the players list.</summary>
+        public byte PcIndex;
+        /// <summary>Slot whose position the client owns (client-side movement honoured for this client), -1 = none.</summary>
+        public int ClientMoveSlot = -1;
         /// <summary>Primer puesto del cliente (compatibilidad con código que asume un puesto por cliente).</summary>
         public int SlotIndex { get { return Slots.Count > 0 ? Slots[0] : -1; } }
     }
@@ -89,6 +105,19 @@ public class CoopNetworkManager : MonoBehaviour
     private float nextWorldBroadcastTime = 0f;
     private float nextClientPingTime = 0f;
     private float lastClientReceivedTime = 0f;
+    private float nextHostSessionTick = 0f;
+    private uint rttSequence = 0;
+    private static byte nextPcIndex = 1;
+
+    /// <summary>Client: the host accepted this PC's handshake (its players have host slots). Input is streamed only then.</summary>
+    internal static bool HandshakeAccepted { get; private set; }
+
+    private const float HostSessionTickSeconds = 1f;
+
+    private static uint NowMs() { return (uint)(Time.realtimeSinceStartup * 1000f); }
+
+    /// <summary>Converts a Stopwatch tick delta to milliseconds (no allocation).</summary>
+    internal static float TicksToMs(long ticks) { return ticks * 1000f / System.Diagnostics.Stopwatch.Frequency; }
 
     public static void Initialize()
     {
@@ -102,11 +131,14 @@ public class CoopNetworkManager : MonoBehaviour
     private void Awake()
     {
         _instance = this;
+        if (GetComponent<CoopClientMovement>() == null) gameObject.AddComponent<CoopClientMovement>();
     }
 
     private void Update()
     {
-        if (!SteamManager.Initialized) return;
+        ApplyRunInBackground();
+        if (_quitting || !SteamManager.Initialized) return;
+        CoopNetDiag.Tick();
 
         // 1. Procesar paquetes entrantes en todos los canales
         ProcessIncomingPackets();
@@ -117,13 +149,31 @@ public class CoopNetworkManager : MonoBehaviour
             UpdateHostInputTransitions();
             CheckClientTimeouts();
 
-            if (Time.time >= nextWorldBroadcastTime && connectedClients.Count > 0)
+            // Once per second: free online slots in the Steam lobby data, RTT probes and the session roster.
+            if (Time.unscaledTime >= nextHostSessionTick)
             {
-                nextWorldBroadcastTime = Time.time + (1f / 30f); // 30Hz
-                BroadcastWorldState();
+                nextHostSessionTick = Time.unscaledTime + HostSessionTickSeconds;
+                HostSessionTick();
             }
 
-            if (connectedClients.Count > 0) { EnemySyncHost.Tick(); EnemySyncWorld.HostTick(); CoopSceneStateSync.HostTick(); }
+            if (Time.unscaledTime >= nextWorldBroadcastTime && connectedClients.Count > 0)
+            {
+                // 30Hz accumulator: keeps the cadence exact instead of quantizing to every 2nd frame at ~45 fps.
+                const float worldInterval = 1f / 30f;
+                nextWorldBroadcastTime += worldInterval;
+                if (Time.unscaledTime - nextWorldBroadcastTime > worldInterval) nextWorldBroadcastTime = Time.unscaledTime;
+                BroadcastWorldState();
+                CoopNetDiag.OnHostBroadcast();
+            }
+
+            if (connectedClients.Count > 0)
+            {
+                EnemySyncHost.Tick();
+                EnemySyncWorld.HostTick();
+                long sceneStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                CoopSceneStateSync.HostTick();
+                CoopNetDiag.OnSceneTick("CoopSceneStateSync", TicksToMs(System.Diagnostics.Stopwatch.GetTimestamp() - sceneStart));
+            }
         }
         // 3. Lógica del Cliente: enviar inputs locales hacia el anfitrión a 60Hz
         else if (IsOnlineClient)
@@ -140,8 +190,12 @@ public class CoopNetworkManager : MonoBehaviour
             }
 
             EnemySyncWorld.ClientSafetyTick();
+            EnemySyncDynamic.ClientTick();
+            EnemySyncAttacks.ClientTick();
+            EnemySyncAttacksAudio.ClientTick();
             if (Input.GetKeyDown(KeyCode.F9)) CycleLocalOnlineDevices();
-            StreamLocalClientInput();
+            // Before the handshake (players still on the customization screen) the host has no slot for this PC yet.
+            if (HandshakeAccepted) StreamLocalClientInput();
 
             if (Time.time >= nextClientPingTime)
             {
@@ -180,6 +234,7 @@ public class CoopNetworkManager : MonoBehaviour
                 {
                     byte[] packetData = new byte[bytesRead];
                     Array.Copy(buffer, 0, packetData, 0, bytesRead);
+                    CoopNetDiag.OnRecv(channel, packetData[0]);
                     HandlePacket(remoteSteamId, packetData, channel);
                 }
             }
@@ -231,6 +286,34 @@ public class CoopNetworkManager : MonoBehaviour
                     if (IsOnlineClient) HandleEnemyFullSync(sender, data);
                     break;
 
+                case CoopPacketType.EnemySpawnClone:
+                    if (IsOnlineClient) HandleEnemySpawnClone(sender, data);
+                    break;
+
+                case CoopPacketType.EnemySpawnDynamic:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncDynamic.ApplySpawn(EnemyDynamicCodec.Deserialize(data)); }
+                    break;
+
+                case CoopPacketType.EnemyBossParts:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncBossParts.Apply(BossPartsCodec.Deserialize(data)); }
+                    break;
+
+                case CoopPacketType.AttackSpawn:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncAttacks.ApplySpawn(AttackMirrorCodec.DeserializeSpawn(data)); }
+                    break;
+
+                case CoopPacketType.AttackUpdate:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncAttacks.ApplyUpdate(AttackMirrorCodec.DeserializeUpdate(data)); }
+                    break;
+
+                case CoopPacketType.AttackDespawn:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncAttacks.ApplyDespawn(AttackMirrorCodec.DeserializeDespawn(data)); }
+                    break;
+
+                case CoopPacketType.AttackSound:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncAttacksAudio.Apply(AttackSoundCodec.Deserialize(data)); }
+                    break;
+
                 case CoopPacketType.SceneReady:
                     if (IsOnlineHost) HandleSceneReady(sender, data);
                     break;
@@ -263,6 +346,10 @@ public class CoopNetworkManager : MonoBehaviour
                     if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopClientPrieKneel.Receive(data); }
                     break;
 
+                case CoopPacketType.PlayerCosmetics:
+                    if (IsOnlineHost) HandlePlayerCosmetics(sender, data);
+                    break;
+
                 case CoopPacketType.Ping:
                     // Responder Pong en canal confiable
                     SendPacket(sender, CoopNetworkProtocol.SerializeSimple(CoopPacketType.Pong), CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
@@ -270,6 +357,47 @@ public class CoopNetworkManager : MonoBehaviour
 
                 case CoopPacketType.Pong:
                     lastClientReceivedTime = Time.time;
+                    CoopNetDiag.OnPong();
+                    break;
+
+                case CoopPacketType.RttPing:
+                    if (IsOnlineClient)
+                    {
+                        lastClientReceivedTime = Time.time;
+                        byte[] pong = CoopRttCodec.PongFor(data);
+                        if (pong != null) SendPacket(sender, pong, CHANNEL_RELIABLE, EP2PSend.k_EP2PSendUnreliableNoDelay);
+                    }
+                    break;
+
+                case CoopPacketType.RttPong:
+                    if (IsOnlineHost) HandleRttPong(sender, data);
+                    break;
+
+                case CoopPacketType.SessionRoster:
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopSessionRosterState.Set(CoopRosterCodec.Deserialize(data)); }
+                    break;
+
+                case CoopPacketType.HitEvent:
+                    if (IsOnlineClient && HitEventCodec.TryDeserialize(data, out HitEventData hitEvent))
+                    {
+                        lastClientReceivedTime = Time.time;
+                        CoopHitEvents.Apply(hitEvent);
+                        // This PC's own Penitent (client-side movement): the vanilla hurt animation, nothing else.
+                        if (hitEvent.Kind == HitEventKind.Player && CoopClientMovement.IsClientOwned((int)hitEvent.Id))
+                            CoopClientMovement.PlayLocalHurt(hitEvent.DirX);
+                    }
+                    break;
+
+                case CoopPacketType.ClientOwnState:
+                    if (IsOnlineHost) HandleClientOwnState(sender, data);
+                    break;
+
+                case CoopPacketType.ClientCorrection:
+                    if (IsOnlineClient && ClientMovementCodec.TryDeserialize(data, out ClientCorrectionData correction))
+                    {
+                        lastClientReceivedTime = Time.time;
+                        CoopClientMovement.ClientReceiveCorrection(correction);
+                    }
                     break;
 
                 case CoopPacketType.Disconnect:
@@ -315,6 +443,12 @@ public class CoopNetworkManager : MonoBehaviour
         EnemySyncClient.ApplyFullSync(CoopNetworkProtocol.DeserializeEnemyFullSync(data));
     }
 
+    private void HandleEnemySpawnClone(CSteamID sender, byte[] data)
+    {
+        lastClientReceivedTime = Time.time;
+        EnemySyncClient.ApplySpawnClones(EnemyCloneCodec.Deserialize(data));
+    }
+
     private void HandleSceneReady(CSteamID sender, byte[] data)
     {
         EnemySyncHost.HandleSceneReady(sender, data);
@@ -322,6 +456,8 @@ public class CoopNetworkManager : MonoBehaviour
         CoopOnlineSync.SendPrieDieusTo(sender);
         CoopSceneStateSync.SendFullTo(sender);
     }
+
+    internal static int ConnectedClientCount => connectedClients.Count;
 
     internal static IEnumerable<CSteamID> ConnectedClientIds()
     {
@@ -345,7 +481,8 @@ public class CoopNetworkManager : MonoBehaviour
 
         HandshakeRequestData req = new HandshakeRequestData
         {
-            ProtocolVersion = CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION
+            ProtocolVersion = CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION,
+            ClientSideMovement = CoopSettings.ClientSideMovement
         };
 
         // Un jugador por cada jugador local de este PC (configurados en el menú de unirse). Sin configuración: uno solo.
@@ -407,28 +544,28 @@ public class CoopNetworkManager : MonoBehaviour
         }
         else
         {
-            bool[] reservedFree = new bool[4];
-            bool[] otherFree = new bool[4];
-            for (int i = 1; i < 4; i++)
-            {
-                bool free = slotClients[i] == null && !CoopGameConfig.Slots[i].IsOnlineConnected;
-                reservedFree[i] = free && CoopGameConfig.Slots[i].Device == CoopDeviceType.RemoteSteam;
-                otherFree[i] = free && CoopGameConfig.Slots[i].Device == CoopDeviceType.Unassigned;
-            }
+            BuildFreeSlotMasks(out bool[] reservedFree, out bool[] otherFree);
             slots = CoopSlotAllocator.Allocate(req.Players.Count, reservedFree, otherFree);
         }
 
-        if (slots.Count == 0)
+        // Capacity re-validation: the client checked the published free slots, but another PC may have taken them meanwhile.
+        // Every player of the PC needs a slot (no partial joins).
+        if (slots.Count == 0 || (!reconnect && slots.Count < req.Players.Count))
         {
-            byte[] reject = CoopNetworkProtocol.SerializeHandshakeReject("La partida está llena o no tiene ranuras cooperativas disponibles.");
+            byte[] reject = CoopNetworkProtocol.SerializeHandshakeReject(CoopJoinCapacity.NotEnoughRoomMessage(reconnect ? 0 : slots.Count));
             SendPacket(sender, reject, CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
             return;
         }
 
         // 3. Asignar y configurar cada puesto con los datos de su jugador
-        if (!reconnect) session = new RemoteClientSession { SteamId = sender };
+        if (!reconnect) session = new RemoteClientSession { SteamId = sender, PcIndex = nextPcIndex++ };
         session.Slots = slots;
         session.LastPacketTime = Time.time;
+
+        // Client-side movement: honoured only when both ends enabled it, and only for the client's main player (first slot).
+        bool honourClientMove = req.ClientSideMovement && CoopSettings.ClientSideMovement;
+        session.ClientMoveSlot = honourClientMove && slots.Count > 0 ? slots[0] : -1;
+        for (int k = 0; k < slots.Count; k++) CoopClientMovement.HostResetSlot(slots[k]);
 
         int maxSlot = 0;
         for (int k = 0; k < slots.Count; k++)
@@ -438,12 +575,15 @@ public class CoopNetworkManager : MonoBehaviour
             PlayerSlotConfig cfg = CoopGameConfig.Slots[slot];
 
             // El color del texto lo decide el host si ya configuró este puesto como online; nombre y skin los decide el jugador online.
-            bool presetByHost = cfg.Device == CoopDeviceType.RemoteSteam;
-            cfg.Name = string.IsNullOrEmpty(pl.Name) ? $"Jugador {slot + 1}" : pl.Name;
-            if (!presetByHost) cfg.ColorIndex = pl.ColorIndex;
-            cfg.SkinId = string.IsNullOrEmpty(pl.SkinId) ? "PENITENT" : pl.SkinId;
+            // (On reconnect the session keeps the decision taken on the first connection.)
+            if (!reconnect && cfg.Device == CoopDeviceType.RemoteSteam) session.HostColorSlots.Add(slot);
+            ApplyGuestCosmetics(session, slot, pl.Name, pl.ColorIndex, pl.SkinId, CoopGameConfig.DefaultSkinId);
+            CoopSaveManager.RememberOnlineGuest(slot, cfg.Name, cfg.ColorIndex, cfg.SkinId);
+            session.SlotDevices[slot] = pl.Device;
             cfg.Device = CoopDeviceType.RemoteSteam;
             cfg.IsOnlineConnected = true;
+            // Union fresca: el invitado copia la progresion del anfitrion al entrar a la partida (ver Player2ProgressionSync).
+            if (!reconnect) Player2ProgressionSync.MarkPendingFreshJoin(slot);
 
             slotClients[slot] = session;
             slotInputs[slot] = new RemoteSlotInput { LastPacketTime = Time.time };
@@ -454,6 +594,9 @@ public class CoopNetworkManager : MonoBehaviour
         // Los puestos online deben contar dentro de la partida (al cambiar de escena se instancian según PlayerCount)
         CoopGameConfig.IsCoopEnabled = true;
         CoopGameConfig.PlayerCount = Mathf.Max(CoopGameConfig.PlayerCount, maxSlot + 1);
+
+        // Push the guest's cosmetics to the registry (and to its label/skin if it is already spawned, e.g. on reconnect).
+        for (int k = 0; k < slots.Count; k++) CoopLocal.RefreshGuestCosmetics(slots[k]);
 
         // 4. Instanciar dinámicamente a los Penitentes en el mundo del Anfitrión.
         //    Si el anfitrión aún está en los menús (configurando la partida) NO se instancia nada: los invitados quedan registrados
@@ -475,7 +618,8 @@ public class CoopNetworkManager : MonoBehaviour
             CurrentScene = currentScene,
             HostPlayerName = CoopGameConfig.Slots[0].Name,
             HostColorIndex = CoopGameConfig.Slots[0].ColorIndex,
-            HostSkinId = CoopGameConfig.Slots[0].SkinId
+            HostSkinId = CoopGameConfig.Slots[0].SkinId,
+            ClientSideMovement = honourClientMove
         };
 
         byte[] acceptPacket = CoopNetworkProtocol.SerializeHandshakeAccept(acc);
@@ -484,10 +628,88 @@ public class CoopNetworkManager : MonoBehaviour
         CoopOnlineSync.SendSlotInfoToAll();
         CoopOnlineSync.SendPrieDieusTo(sender);
         CoopSceneStateSync.SendFullTo(sender);
+        OnSessionPlayersChanged();
 
         if (Main.CoopLocal != null)
         {
             Blasphemous.ModdingAPI.ModLog.Info($"[CoopNetwork] Cliente {sender} aceptado con {slots.Count} jugador(es) en puestos [{string.Join(",", slots.ConvertAll(x => (x + 1).ToString()).ToArray())}] en escena '{currentScene}' (pidió {req.Players.Count})", Main.CoopLocal);
+        }
+    }
+
+    /// <summary>
+    /// Host: validated write of an online guest's cosmetics into CoopGameConfig.Slots[slot]. The name is trimmed and capped,
+    /// the color is ignored when the host preset it, and an unknown skin falls back to <paramref name="fallbackSkin"/>.
+    /// </summary>
+    private static void ApplyGuestCosmetics(RemoteClientSession session, int slot, string name, int colorIndex, string skinId, string fallbackSkin)
+    {
+        PlayerSlotConfig cfg = CoopGameConfig.Slots[slot];
+        cfg.Name = CoopGameConfig.SanitizePlayerName(name, $"Jugador {slot + 1}");
+        if (!session.HostColorSlots.Contains(slot)) cfg.ColorIndex = Mathf.Clamp(colorIndex, 0, CoopGameConfig.Palette.Length - 1);
+        if (CoopGameConfig.IsKnownSkin(skinId)) cfg.SkinId = CoopGameConfig.AvailableSkins[CoopGameConfig.GetSkinIndex(skinId)].Id;
+        else cfg.SkinId = CoopGameConfig.IsKnownSkin(fallbackSkin) ? fallbackSkin : CoopGameConfig.DefaultSkinId;
+    }
+
+    /// <summary>Host: an online guest changed its name / color / skin after joining.</summary>
+    private void HandlePlayerCosmetics(CSteamID sender, byte[] data)
+    {
+        if (!connectedClients.TryGetValue(sender.m_SteamID, out RemoteClientSession session)) return;
+        PlayerCosmeticsData c = CoopCosmeticsCodec.Deserialize(data);
+        int slot = c.Slot;
+        // A client may only change the slots it controls
+        if (slot < 1 || slot > 3 || !session.Slots.Contains(slot)) return;
+        session.LastPacketTime = Time.time;
+
+        // An invalid skin keeps the current one
+        ApplyGuestCosmetics(session, slot, c.Name, c.ColorIndex, c.SkinId, CoopGameConfig.Slots[slot].SkinId);
+        CoopSaveManager.RememberOnlineGuest(slot, CoopGameConfig.Slots[slot].Name, CoopGameConfig.Slots[slot].ColorIndex, CoopGameConfig.Slots[slot].SkinId);
+        session.SlotDevices[slot] = c.Device;
+        CoopLocal.RefreshGuestCosmetics(slot);
+        CoopOnlineSync.SendSlotInfoToAll();
+        OnSessionPlayersChanged();
+
+        if (Main.CoopLocal != null)
+        {
+            Blasphemous.ModdingAPI.ModLog.Info($"[CoopNetwork] P{slot + 1} updated cosmetics: name='{CoopGameConfig.Slots[slot].Name}' color={CoopGameConfig.Slots[slot].ColorIndex} skin={CoopGameConfig.Slots[slot].SkinId}", Main.CoopLocal);
+        }
+    }
+
+    /// <summary>
+    /// Client: changes the main local player's online cosmetics in game (pause menu). Every local player chose its own
+    /// values on the customization screen, so the other ones are left untouched; the puppets are refreshed and the host is told.
+    /// </summary>
+    internal static void SetLocalCosmetics(string name, int colorIndex, string skinId)
+    {
+        if (OnlineLocalPlayers.Count == 0) return;
+        int paletteSize = CoopGameConfig.Palette.Length;
+        OnlineLocalPlayer main = OnlineLocalPlayers.All[0];
+        main.Name = CoopGameConfig.SanitizePlayerName(name, main.Name);
+        main.ColorIndex = (colorIndex % paletteSize + paletteSize) % paletteSize;
+        main.SkinId = CoopGameConfig.IsKnownSkin(skinId) ? skinId : CoopGameConfig.DefaultSkinId;
+        CoopOnlineSync.ApplyLocalPlayersToSlots();
+        SendLocalCosmetics();
+    }
+
+    /// <summary>
+    /// Client: sends the current name / color / skin / device of every local online player that already has a host slot.
+    /// No-op before the handshake is accepted (the handshake itself carries the initial values).
+    /// </summary>
+    internal static void SendLocalCosmetics()
+    {
+        if (!IsOnlineClient || CoopLobbyManager.HostSteamId == CSteamID.Nil) return;
+        IList<OnlineLocalPlayer> locals = OnlineLocalPlayers.All;
+        for (int i = 0; i < locals.Count; i++)
+        {
+            OnlineLocalPlayer p = locals[i];
+            if (p.Slot < 1 || p.Slot > 3) continue;
+            byte[] packet = CoopCosmeticsCodec.Serialize(new PlayerCosmeticsData
+            {
+                Slot = (byte)p.Slot,
+                Name = p.Name,
+                ColorIndex = p.ColorIndex,
+                SkinId = p.SkinId,
+                Device = (byte)p.Device
+            });
+            SendPacket(CoopLobbyManager.HostSteamId, packet, CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
         }
     }
 
@@ -512,6 +734,8 @@ public class CoopNetworkManager : MonoBehaviour
         for (int i = 0; i < slots.Length; i++) slots[i] = acc.AssignedSlots[i];
         LocalAssignedSlots = slots.Length > 0 ? slots : new int[] { 1 };
         lastClientReceivedTime = Time.time;
+        HandshakeAccepted = true;
+        CoopClientMovement.OnClientHandshakeAccepted(acc.ClientSideMovement && CoopSettings.ClientSideMovement);
 
         // Si el anfitrión no tenía sitio para todos los jugadores locales, se conservan solo los aceptados
         if (OnlineLocalPlayers.Count > 0)
@@ -520,6 +744,7 @@ public class CoopNetworkManager : MonoBehaviour
             for (int i = 0; i < OnlineLocalPlayers.Count && i < LocalAssignedSlots.Length; i++)
                 OnlineLocalPlayers.All[i].Slot = LocalAssignedSlots[i];
         }
+        CoopOnlineSync.ApplyLocalPlayersToSlots();
 
         if (Main.CoopLocal != null)
         {
@@ -563,6 +788,7 @@ public class CoopNetworkManager : MonoBehaviour
             Blasphemous.ModdingAPI.ModLog.Error($"[CoopNetwork] Conexión rechazada por el anfitrión: {reason}", Main.CoopLocal);
         }
         CoopLobbyManager.Instance.LeaveLobby();
+        CoopJoinLobbyUI.NotifyRejected(reason);
     }
 
     private void HandleClientDisconnect(CSteamID sender)
@@ -577,10 +803,12 @@ public class CoopNetworkManager : MonoBehaviour
                 if (slot < 0 || slot >= 4) continue;
                 slotClients[slot] = null;
                 slotInputs[slot] = null;
+                CoopClientMovement.HostResetSlot(slot);
                 CoopLocal.DespawnGuestPlayerDynamically(slot);
                 CoopGameConfig.Slots[slot].IsOnlineConnected = false;
             }
             SteamNetworking.CloseP2PSessionWithUser(sender);
+            OnSessionPlayersChanged();
 
             if (Main.CoopLocal != null)
             {
@@ -742,6 +970,7 @@ public class CoopNetworkManager : MonoBehaviour
         OnlineLocalPlayer p = OnlineLocalPlayers.All[holder];
         Player2ModeIndicator.ShowPlayer(p.Slot >= 0 ? p.Slot : holder, p.Name);
         Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
+        SendLocalCosmetics(); // carries the new devices (host players list)
     }
 
     private void HandlePlayerInput(CSteamID sender, byte[] data)
@@ -767,6 +996,34 @@ public class CoopNetworkManager : MonoBehaviour
             si.LastPacketTime = Time.time;
             session.LastPacketTime = Time.time;
         }
+    }
+
+    /// <summary>Host: position report of a client that owns its main player's movement (see CoopClientMovement).</summary>
+    private void HandleClientOwnState(CSteamID sender, byte[] data)
+    {
+        if (!connectedClients.TryGetValue(sender.m_SteamID, out RemoteClientSession session)) return;
+        if (!ClientMovementCodec.TryDeserialize(data, out ClientOwnStateData state)) return;
+        int slot = state.Slot;
+        if (slot < 1 || slot > 3 || session.ClientMoveSlot != slot || !session.Slots.Contains(slot)) return;
+        session.LastPacketTime = Time.time;
+        CoopNetDiag.OnOwnState(slot);
+        CoopClientMovement.HostReceive(slot, state);
+    }
+
+    /// <summary>Host: the slot belongs to a client that owns its position (flag honoured at handshake).</summary>
+    internal static bool IsClientMoveSlot(int slot)
+    {
+        if (slot < 1 || slot > 3) return false;
+        RemoteClientSession s = slotClients[slot];
+        return s != null && s.ClientMoveSlot == slot;
+    }
+
+    /// <summary>Host -> client (reliable): place the client's local Penitent of <paramref name="slot"/>.</summary>
+    internal static void SendClientCorrection(int slot, ClientCorrectionData correction)
+    {
+        if (slot < 1 || slot > 3 || slotClients[slot] == null) return;
+        CoopNetDiag.OnCorrection(correction.Reason);
+        SendPacket(slotClients[slot].SteamId, ClientMovementCodec.Serialize(correction), CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
     }
 
     private const float StaleInputSeconds = 0.5f;
@@ -804,32 +1061,48 @@ public class CoopNetworkManager : MonoBehaviour
         return slotClients[slot] != null ? slotInputs[slot] : null;
     }
 
+    private const CoopButtonFlags MovementDirections = CoopButtonFlags.Left | CoopButtonFlags.Right | CoopButtonFlags.Up | CoopButtonFlags.Down;
+    private static readonly bool[] guestMovementSuppressed = new bool[4];
+
+    /// <summary>Host: while a traversal animation (wall cling, ladder, fall...) is reported by the client, its guest ignores the directional input.</summary>
+    internal static void SetGuestMovementSuppressed(int slot, bool suppressed)
+    {
+        if (slot >= 0 && slot < 4) guestMovementSuppressed[slot] = suppressed;
+    }
+
+    private static bool MovementSuppressed(int slot) { return slot >= 0 && slot < 4 && guestMovementSuppressed[slot]; }
+
     public static bool GetRemoteButton(int slot, CoopButtonFlags button)
     {
+        if (MovementSuppressed(slot)) button &= ~MovementDirections;
         RemoteSlotInput si = RemoteInput(slot);
         return si != null && (si.CurrentButtons & button) != 0;
     }
 
     public static bool GetRemoteButtonDown(int slot, CoopButtonFlags button)
     {
+        if (MovementSuppressed(slot)) button &= ~MovementDirections;
         RemoteSlotInput si = RemoteInput(slot);
         return si != null && (si.ButtonsDown & button) != 0;
     }
 
     public static bool GetRemoteButtonUp(int slot, CoopButtonFlags button)
     {
+        if (MovementSuppressed(slot)) button &= ~MovementDirections;
         RemoteSlotInput si = RemoteInput(slot);
         return si != null && (si.ButtonsUp & button) != 0;
     }
 
     public static float GetRemoteAxisX(int slot)
     {
+        if (MovementSuppressed(slot)) return 0f;
         RemoteSlotInput si = RemoteInput(slot);
         return si != null ? si.AxisX : 0f;
     }
 
     public static float GetRemoteAxisY(int slot)
     {
+        if (MovementSuppressed(slot)) return 0f;
         RemoteSlotInput si = RemoteInput(slot);
         return si != null ? si.AxisY : 0f;
     }
@@ -899,21 +1172,55 @@ public class CoopNetworkManager : MonoBehaviour
         }
     }
 
+    // Host-side velocity of each player slot, from the position delta between two broadcasts (unscaled time).
+    private const float WorldVelocityMaxGap = 0.2f;
+    private readonly Vector2[] worldLastPos = new Vector2[CoopPlayerRegistry.MaxPlayers];
+    private readonly float[] worldLastTime = new float[CoopPlayerRegistry.MaxPlayers];
+    private readonly bool[] worldHasLast = new bool[CoopPlayerRegistry.MaxPlayers];
+
+    private Vector2 MeasureWorldVelocity(int slot, Vector2 pos, float now)
+    {
+        Vector2 velocity = Vector2.zero;
+        if (worldHasLast[slot])
+        {
+            float dt = now - worldLastTime[slot];
+            Vector2 delta = pos - worldLastPos[slot];
+            // A gap in the stream or a jump (teleport, scene change) is not movement: send zero velocity.
+            if (dt > 0f && dt <= WorldVelocityMaxGap && delta.magnitude <= SnapshotInterpolator.TeleportDistance)
+            {
+                velocity = delta / dt;
+            }
+        }
+        worldHasLast[slot] = true;
+        worldLastPos[slot] = pos;
+        worldLastTime[slot] = now;
+        return velocity;
+    }
+
     private void BroadcastWorldState()
     {
+        float now = Time.unscaledTime;
         List<PlayerStateSync> activeList = new List<PlayerStateSync>();
         for (int i = 0; i < CoopPlayerRegistry.MaxPlayers; i++)
         {
             var slot = CoopPlayerRegistry.GetSlot(i);
             var pen = slot?.Instance;
             if (pen == null && i == 0) pen = Core.Logic?.Penitent;
-            if (pen == null) continue;
+            if (pen == null)
+            {
+                worldHasLast[i] = false;
+                continue;
+            }
 
+            Vector2 pos = pen.transform.position;
+            Vector2 velocity = MeasureWorldVelocity(i, pos, now);
             PlayerStateSync sync = new PlayerStateSync
             {
                 SlotIndex = (byte)i,
-                PosX = pen.transform.position.x,
-                PosY = pen.transform.position.y,
+                PosX = pos.x,
+                PosY = pos.y,
+                VelX = velocity.x,
+                VelY = velocity.y,
                 FacingRight = (pen.SpriteRenderer != null) ? !pen.SpriteRenderer.flipX : true,
                 AnimStateHash = CoopAnimationStates.GetStateHash(pen.Animator),
                 AnimNormTime = CoopAnimationStates.GetNormTime(pen.Animator),
@@ -926,6 +1233,14 @@ public class CoopNetworkManager : MonoBehaviour
                 Flasks = (byte)((pen.Stats?.Flask != null) ? pen.Stats.Flask.Current : 0),
                 IsDead = (pen.Status != null) ? pen.Status.Dead : false
             };
+            // Client-owned slot: the animation the client actually shows (wall cling, dash, fall, ladder...) is what everybody sees.
+            if (i > 0 && IsClientMoveSlot(i) && CoopClientMovement.TryGetReportedAnim(i, out int repHash, out byte repNorm, out ulong repBools, out bool repFacing))
+            {
+                sync.AnimStateHash = repHash;
+                sync.AnimNormTime = repNorm;
+                sync.AnimBools = repBools;
+                sync.FacingRight = repFacing;
+            }
             activeList.Add(sync);
         }
 
@@ -948,6 +1263,7 @@ public class CoopNetworkManager : MonoBehaviour
     {
         lastClientReceivedTime = Time.time;
         WorldStateData state = CoopNetworkProtocol.DeserializeWorldState(data);
+        CoopNetDiag.OnWorldState(state.Sequence);
         CoopClientWorldSync.Instance.ApplyWorldState(state);
     }
 
@@ -955,8 +1271,140 @@ public class CoopNetworkManager : MonoBehaviour
     {
         if (CoopLobbyManager.HostSteamId != CSteamID.Nil)
         {
+            CoopNetDiag.OnPingSent();
             SendPacket(CoopLobbyManager.HostSteamId, CoopNetworkProtocol.SerializeSimple(CoopPacketType.Ping), CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
         }
+    }
+
+    // =========================================================================
+    // SESSION: FREE SLOTS, PING AND PLAYERS LIST (HOST)
+    // =========================================================================
+
+    /// <summary>Slots 1..3 a new client could take: reserved online by the host, or unassigned (see HandleHandshakeRequest).</summary>
+    private static void BuildFreeSlotMasks(out bool[] reservedFree, out bool[] otherFree)
+    {
+        reservedFree = new bool[4];
+        otherFree = new bool[4];
+        for (int i = 1; i < 4; i++)
+        {
+            bool free = slotClients[i] == null && !CoopGameConfig.Slots[i].IsOnlineConnected;
+            reservedFree[i] = free && CoopGameConfig.Slots[i].Device == CoopDeviceType.RemoteSteam;
+            otherFree[i] = free && CoopGameConfig.Slots[i].Device == CoopDeviceType.Unassigned;
+        }
+    }
+
+    /// <summary>Host: how many players a new client PC can bring right now (published in the Steam lobby data).</summary>
+    internal static int ComputeFreeOnlineSlots()
+    {
+        BuildFreeSlotMasks(out bool[] reservedFree, out bool[] otherFree);
+        return CoopSlotAllocator.CountFree(reservedFree, otherFree);
+    }
+
+    private void HostSessionTick()
+    {
+        CoopLobbyManager.PublishFreeSlots(ComputeFreeOnlineSlots());
+        if (connectedClients.Count == 0) return;
+
+        uint probeSequence = ++rttSequence;
+        uint probeSentMs = NowMs();
+        byte[] ping = CoopRttCodec.Serialize(CoopSessionPackets.PacketRttPing, probeSequence, probeSentMs);
+        foreach (var client in connectedClients.Values)
+        {
+            CoopRttCodec.TrackProbe(client.PendingRttProbes, probeSequence, probeSentMs);
+            SendPacket(client.SteamId, ping, CHANNEL_RELIABLE, EP2PSend.k_EP2PSendUnreliableNoDelay);
+        }
+
+        BroadcastRoster();
+    }
+
+    /// <summary>Diagnostics (CoopNetDiag): worst smoothed RTT (ms) across the connected client PCs, -1 when none measured.</summary>
+    internal static int DiagHostRttMs()
+    {
+        int worst = -1;
+        foreach (RemoteClientSession s in connectedClients.Values)
+            if (s.PingMs > worst) worst = s.PingMs;
+        return worst;
+    }
+
+    private void HandleRttPong(CSteamID sender, byte[] data)
+    {
+        if (!connectedClients.TryGetValue(sender.m_SteamID, out RemoteClientSession session)) return;
+        if (!CoopRttCodec.TryDeserialize(data, out uint seq, out uint sentMs)) return;
+        session.LastPacketTime = Time.time;
+        // Only a pong answering a pending probe (same sequence and send time) is measured; unknown or duplicated pongs are ignored.
+        if (!CoopRttCodec.TryMatchProbe(session.PendingRttProbes, seq, sentMs)) return;
+        int rtt = CoopRttCodec.RoundTripMs(sentMs, NowMs());
+        if (rtt < 0 || rtt > CoopRttCodec.MaxSampleMs) return;
+        CoopRttCodec.AddSample(session.RttSamples, rtt);
+        session.PingMs = CoopRttCodec.Median(session.RttSamples);
+    }
+
+    /// <summary>Host: a client joined / left / changed its cosmetics or devices: refresh the lobby data and the roster now.</summary>
+    private static void OnSessionPlayersChanged()
+    {
+        CoopLobbyManager.PublishFreeSlots(ComputeFreeOnlineSlots());
+        BroadcastRoster();
+    }
+
+    private static void BroadcastRoster()
+    {
+        if (!IsOnlineHost || connectedClients.Count == 0) return;
+        byte[] packet = CoopRosterCodec.Serialize(BuildRoster());
+        foreach (var client in connectedClients.Values)
+            SendPacket(client.SteamId, packet, CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
+    }
+
+    /// <summary>
+    /// Host: every player of the session in slot order. Host-PC players (P1 and its local co-op players) have no ping;
+    /// the players of a client PC share that PC's ping and report the device chosen on that PC.
+    /// </summary>
+    internal static List<RosterEntry> BuildRoster()
+    {
+        List<RosterEntry> list = new List<RosterEntry>();
+        int localMax = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 1, 4) : 1;
+        for (int i = 0; i < 4; i++)
+        {
+            PlayerSlotConfig cfg = CoopGameConfig.Slots[i];
+            RemoteClientSession owner = i > 0 ? slotClients[i] : null;
+            RosterEntry e = new RosterEntry
+            {
+                Slot = (byte)i,
+                Name = CoopGameConfig.SanitizePlayerName(cfg.Name, $"Jugador {i + 1}"),
+                ColorIndex = (byte)Mathf.Clamp(cfg.ColorIndex, 0, CoopGameConfig.Palette.Length - 1)
+            };
+            if (owner != null)
+            {
+                byte dev = owner.SlotDevices.TryGetValue(i, out byte d) ? d : (byte)OnlineLocalDevice.Auto;
+                e.Device = CoopRosterCodec.FromOnlineDevice(dev, out e.PadNumber);
+                e.IsHostPc = false;
+                e.PcIndex = owner.PcIndex;
+                e.PingMs = CoopRosterCodec.ClampPing(owner.PingMs);
+            }
+            else if (i == 0 || (i < localMax && cfg.Device != CoopDeviceType.Unassigned && cfg.Device != CoopDeviceType.RemoteSteam))
+            {
+                e.Device = HostLocalDevice(cfg.Device, out e.PadNumber);
+                e.IsHostPc = true;
+                e.PcIndex = 0;
+                e.PingMs = RosterEntry.NoPing;
+            }
+            else continue;
+            list.Add(e);
+        }
+        return list;
+    }
+
+    private static RosterDevice HostLocalDevice(CoopDeviceType device, out byte padNumber)
+    {
+        padNumber = 0;
+        switch (device)
+        {
+            case CoopDeviceType.Keyboard: return RosterDevice.Keyboard;
+            case CoopDeviceType.Gamepad1: padNumber = 1; return RosterDevice.Gamepad;
+            case CoopDeviceType.Gamepad2: padNumber = 2; return RosterDevice.Gamepad;
+            case CoopDeviceType.Gamepad3: padNumber = 3; return RosterDevice.Gamepad;
+            case CoopDeviceType.Gamepad4: padNumber = 4; return RosterDevice.Gamepad;
+        }
+        return RosterDevice.None;
     }
 
     // =========================================================================
@@ -965,8 +1413,12 @@ public class CoopNetworkManager : MonoBehaviour
 
     public static bool SendPacket(CSteamID target, byte[] data, int channel, EP2PSend sendType)
     {
+        if (_quitting) return false;
         if (!SteamManager.Initialized || target == CSteamID.Nil || data == null || data.Length == 0) return false;
-        return SteamNetworking.SendP2PPacket(target, data, (uint)data.Length, sendType, channel);
+        bool sent = SteamNetworking.SendP2PPacket(target, data, (uint)data.Length, sendType, channel);
+        if (sent) CoopNetDiag.OnSend(channel, data[0], data.Length);
+        else CoopNetDiag.OnSendFail(channel);
+        return sent;
     }
 
     /// <summary>
@@ -975,6 +1427,7 @@ public class CoopNetworkManager : MonoBehaviour
     /// </summary>
     public static void ResetSessionState()
     {
+        EnemySyncAttacksAudio.ResetAll();
         if (IsOnlineHost)
         {
             // Copia previa: DespawnGuestPlayerDynamically/HandleClientDisconnect no deben mutar la colección iterada
@@ -988,7 +1441,7 @@ public class CoopNetworkManager : MonoBehaviour
                         CoopLocal.DespawnGuestPlayerDynamically(slot);
                         if (slot >= 0 && slot < 4) CoopGameConfig.Slots[slot].IsOnlineConnected = false;
                     }
-                    if (SteamManager.Initialized)
+                    if (!_quitting && SteamManager.Initialized)
                     {
                         SteamNetworking.CloseP2PSessionWithUser(session.SteamId);
                     }
@@ -1004,6 +1457,8 @@ public class CoopNetworkManager : MonoBehaviour
             connectedClients.Clear();
             Array.Clear(slotClients, 0, slotClients.Length);
             Array.Clear(slotInputs, 0, slotInputs.Length);
+            nextPcIndex = 1;
+            CoopClientMovement.ResetAll();
         }
         else if (IsOnlineClient)
         {
@@ -1020,6 +1475,7 @@ public class CoopNetworkManager : MonoBehaviour
             }
             LocalAssignedSlots = new int[] { 1 };
             OnlineLocalPlayers.Clear();
+            CoopClientMovement.ResetAll();
             if (_instance != null)
             {
                 _instance.localInputSequence = 0;
@@ -1030,10 +1486,68 @@ public class CoopNetworkManager : MonoBehaviour
         {
             _instance.lastClientReceivedTime = 0f;
         }
+        HandshakeAccepted = false;
+        CoopSessionRosterState.Clear();
+    }
+
+    private void OnApplicationQuit()
+    {
+        _quitting = true;
+    }
+
+    // While an online session is active (host or client) the game must keep running when the window loses focus or is paused.
+    // Without this the host froze for minutes with a client connected. The previous value is restored when the session ends.
+    private static bool runInBackgroundOverridden;
+    private static bool savedRunInBackground;
+    private static bool lastHasFocus = true;
+    private static bool lastPaused;
+
+    private static void ApplyRunInBackground()
+    {
+        if (IsOnlineActive)
+        {
+            if (!runInBackgroundOverridden)
+            {
+                savedRunInBackground = Application.runInBackground;
+                runInBackgroundOverridden = true;
+            }
+            Application.runInBackground = true;
+        }
+        else if (runInBackgroundOverridden)
+        {
+            Application.runInBackground = savedRunInBackground;
+            runInBackgroundOverridden = false;
+        }
+    }
+
+    private static void LogNetDiag(string msg)
+    {
+        if (Main.CoopLocal != null) Blasphemous.ModdingAPI.ModLog.Info("[NetDiag] " + msg, Main.CoopLocal);
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (hasFocus != lastHasFocus)
+        {
+            lastHasFocus = hasFocus;
+            LogNetDiag("focus=" + (hasFocus ? "true" : "false"));
+        }
+        ApplyRunInBackground();
+    }
+
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused != lastPaused)
+        {
+            lastPaused = paused;
+            LogNetDiag("pause=" + (paused ? "true" : "false"));
+        }
+        ApplyRunInBackground();
     }
 
     private void OnDestroy()
     {
+        if (_quitting) return;
         if (IsOnlineHost)
         {
             // Copia previa: evita reenviar Disconnect a sesiones ya cerradas por ResetSessionState
