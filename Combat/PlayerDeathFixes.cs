@@ -247,13 +247,15 @@ internal static class Penitent_OnEntityDead_P2Fix_Patch
     }
 }
 
-[HarmonyPatch(typeof(Penitent), "KillInstanteneously")]
+// KillInstanteneously is declared (non-virtual) on Entity, not Penitent, so patch Entity and filter to Penitents.
+[HarmonyPatch(typeof(Entity), "KillInstanteneously")]
 internal static class Penitent_KillInstanteneously_ClientSkip_Patch
 {
-    private static bool Prefix(Penitent __instance)
+    private static bool Prefix(Entity __instance)
     {
         // Online client: instant kills (traps, abyss, hazards) never kill the local main player; the host decides.
-        return !MultiPlayer.CoopClientMovement.BlockLocalKill(__instance);
+        Penitent pen = __instance as Penitent;
+        return pen == null || !MultiPlayer.CoopClientMovement.BlockLocalKill(pen);
     }
 }
 
