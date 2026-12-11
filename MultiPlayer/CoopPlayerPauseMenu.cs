@@ -76,7 +76,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             case "copy":
                 return string.IsNullOrEmpty(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)
                     ? "Copiar código de sala  (abre la sala primero)"
-                    : "Copiar código de sala  [" + Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode + "]";
+                    : "Copiar código de sala  [" + Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode) + "]";
         }
         return id;
     }
@@ -518,9 +518,9 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         CoopDeviceType dev = CoopGameConfig.Slots[ActiveSlotIndex].Device;
         string devName = CoopGameConfig.GetDeviceDisplayName(dev);
         string lobbyInfo = !string.IsNullOrEmpty(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)
-            ? $"   |   🌐 Código de Sala: {Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode}"
+            ? $"   |   🌐 Código de Sala: {Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)}"
             : "";
-        headerDeviceText.text = $"Dispositivo Actual: {devName}{lobbyInfo}";
+        Blasphemous.CoopLocal.MultiPlayer.CoopCodeLine.SetText(headerDeviceText, $"Dispositivo Actual: {devName}{lobbyInfo}");
         LayoutRoster();
 
         mainViewObj.SetActive(!isInControlsView);
@@ -537,7 +537,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
                 if (!used) continue;
                 bool isSel = (i == selectedMainIndex);
                 string label = OptionLabel(ids[i]);
-                mainOptionTexts[i].text = isSel ? $"►  {label}  ◄" : label;
+                Blasphemous.CoopLocal.MultiPlayer.CoopCodeLine.SetText(mainOptionTexts[i], isSel ? $"►  {label}  ◄" : label);
                 mainOptionTexts[i].color = isSel ? new Color(1f, 0.90f, 0.40f, 1f) : new Color(0.75f, 0.75f, 0.75f, 1f);
             }
             if (isEditingName)

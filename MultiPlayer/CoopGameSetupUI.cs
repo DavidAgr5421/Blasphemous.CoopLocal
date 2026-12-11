@@ -1777,7 +1777,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
             {
 
-                if (allTexts[i] != null)
+                if (allTexts[i] != null && !global::Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.IsCodeFont(allTexts[i].font))
 
                 {
 

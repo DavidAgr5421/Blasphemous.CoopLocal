@@ -330,7 +330,7 @@ internal sealed class CoopPlayerListScreen
     private void RefreshStatus()
     {
         string s = request.StatusText != null ? request.StatusText() : "";
-        if (statusText.text != s) statusText.text = s ?? "";
+        CoopCodeLine.SetText(statusText, s);
     }
 
     internal void Refresh()

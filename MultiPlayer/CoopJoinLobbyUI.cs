@@ -306,7 +306,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
 
     private void SetStatus(string text, Color color)
     {
-        statusFeedbackText.text = text;
+        CoopCodeLine.SetText(statusFeedbackText, text);
         statusFeedbackText.color = color;
     }
 
@@ -542,7 +542,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
             return;
         }
 
-        SetStatus($"⏳ Conectando con la sala '{currentRoomCode}' vía Steam P2P...", InfoColor);
+        SetStatus($"⏳ Conectando con la sala '{CoopCodeFont.Mark(currentRoomCode)}' vía Steam P2P...", InfoColor);
         inputCooldown = 0.5f;
         stage = Stage.Connecting;
         UpdateDisplay();
@@ -641,8 +641,8 @@ public class CoopJoinLobbyUI : MonoBehaviour
         string codeCursor = (isEditingCode && cursorVisible) ? "|" : "";
         string displayCode = string.IsNullOrEmpty(currentRoomCode)
             ? (isEditingCode ? $"[ Escribe el código...{codeCursor} ]" : (isSel0 ? "[ Pulsa Enter para escribir ]" : "[ Sin código ]"))
-            : (isEditingCode ? $"[  {currentRoomCode}{codeCursor}  ] (Enter = listo)" : $"[  {currentRoomCode}  ]");
-        roomCodeValueText.text = displayCode;
+            : (isEditingCode ? $"[  {CoopCodeFont.Mark(currentRoomCode + codeCursor)}  ] (Enter = listo)" : $"[  {CoopCodeFont.Mark(currentRoomCode)}  ]");
+        CoopCodeLine.SetText(roomCodeValueText, displayCode);
         roomCodeValueText.color = locked ? lockedColor : (isSel0 ? new Color(1f, 0.95f, 0.35f, 1f) : new Color(0.85f, 0.85f, 0.85f, 1f));
 
         // 1. Jugadores locales

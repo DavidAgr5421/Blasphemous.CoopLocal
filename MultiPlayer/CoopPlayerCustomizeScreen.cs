@@ -576,8 +576,8 @@ internal sealed class CoopPlayerCustomizeScreen
                 return "Elige cómo se verá este jugador   |   Partida guardada";
             default:
                 return n > 1
-                    ? $"Jugador {page + 1} de {n} en este PC   |   Sala {request.RoomCode}"
-                    : $"Elige cómo te verán los demás jugadores   |   Sala {request.RoomCode}";
+                    ? $"Jugador {page + 1} de {n} en este PC   |   Sala {CoopCodeFont.Mark(request.RoomCode)}"
+                    : $"Elige cómo te verán los demás jugadores   |   Sala {CoopCodeFont.Mark(request.RoomCode)}";
         }
     }
 
@@ -606,7 +606,7 @@ internal sealed class CoopPlayerCustomizeScreen
         CoopGameConfig.PaletteEntry pal = CoopGameConfig.Palette[colorIdx];
 
         titleText.text = "PERSONALIZANDO JUGADOR " + PlayerNumber;
-        subtitleText.text = Subtitle();
+        CoopCodeLine.SetText(subtitleText, Subtitle());
 
         string name = editingName ? nameBuffer + (cursorOn ? "|" : " ") : p.Name;
         string device = DeviceLabel();

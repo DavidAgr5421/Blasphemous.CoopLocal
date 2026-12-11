@@ -231,7 +231,7 @@ public class CoopMatchConfigUI : MonoBehaviour
         string code = CoopLobbyManager.ActiveRoomCode;
         return string.IsNullOrEmpty(code)
             ? "Código de sala: generando..."
-            : "Código de sala: " + code + "    [C] Copiar";
+            : "Código de sala: " + CoopCodeFont.Mark(code) + "    [C] Copiar";
     }
 
     private static readonly System.Reflection.FieldInfo ZoneTextField = Reflect.Field(typeof(SaveSlot), "ZoneText");

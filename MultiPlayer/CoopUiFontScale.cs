@@ -242,7 +242,7 @@ public class CoopUiFontScaler : MonoBehaviour
             for (int i = 0; i < tmp.Count; i++)
             {
                 Text t = tmp[i];
-                if (t == null) continue;
+                if (t == null || MultiPlayer.CoopCodeLine.IsPart(t)) continue;
                 if (!infos.TryGetValue(t, out TextInfo info))
                 {
                     info = new TextInfo { baseSize = t.fontSize, applied = t.fontSize };
