@@ -25,6 +25,8 @@ internal sealed class PlayerSlotConfig
     public CoopDeviceType Device;
     public string SkinId;
     public bool IsOnlineConnected = false;
+    /// <summary>Gamepad bound in the match setup (see Player2Pad.JoystickKey); only meaningful while <see cref="Device"/> is a gamepad. Empty = automatic assignment.</summary>
+    public string JoystickKey = "";
 
     public bool IsActiveInGame
     {
@@ -301,6 +303,7 @@ internal static class CoopGameConfig
                 if (i != playerIndex && Slots[i].Device == CoopDeviceType.Keyboard)
                 {
                     Slots[i].Device = CoopDeviceType.Unassigned;
+                    Slots[i].JoystickKey = "";
                 }
             }
         }
@@ -312,11 +315,13 @@ internal static class CoopGameConfig
                 if (i != playerIndex && Slots[i].Device == device)
                 {
                     Slots[i].Device = CoopDeviceType.Unassigned;
+                    Slots[i].JoystickKey = "";
                 }
             }
         }
 
         Slots[playerIndex].Device = device;
+        Slots[playerIndex].JoystickKey = ""; // an explicit device choice drops any gamepad bound in the match setup
         ApplyToRegistry();
         Save();
     }
@@ -395,6 +400,7 @@ internal static class CoopGameConfig
                 sb.AppendLine($"P{i}_Color={Slots[i].ColorIndex}");
                 sb.AppendLine($"P{i}_Device={(int)Slots[i].Device}");
                 sb.AppendLine($"P{i}_Skin={Slots[i].SkinId}");
+                sb.AppendLine($"P{i}_Joystick={Slots[i].JoystickKey}");
             }
             string content = sb.ToString();
             TreeLayoutMigrationPending = false;
@@ -568,6 +574,10 @@ internal static class CoopGameConfig
                         else if (key.EndsWith("_Skin"))
                         {
                             Slots[pIdx].SkinId = val;
+                        }
+                        else if (key.EndsWith("_Joystick"))
+                        {
+                            Slots[pIdx].JoystickKey = val;
                         }
                     }
                 }

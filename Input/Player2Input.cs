@@ -170,12 +170,16 @@ internal static class Player2Input
         if (oldHolder != ActiveKeyboardPlayerIndex)
         {
             CoopDeviceType targetDevice = CoopGameConfig.Slots[ActiveKeyboardPlayerIndex].Device;
+            string targetJoystickKey = CoopGameConfig.Slots[ActiveKeyboardPlayerIndex].JoystickKey;
             if (oldHolder >= 0)
             {
                 bool targetIsPad = targetDevice >= CoopDeviceType.Gamepad1 && targetDevice <= CoopDeviceType.Gamepad4;
                 CoopGameConfig.Slots[oldHolder].Device = targetIsPad ? targetDevice : CoopDeviceType.Unassigned;
+                // The gamepad bound in the match setup travels with the pad slot
+                CoopGameConfig.Slots[oldHolder].JoystickKey = targetIsPad ? targetJoystickKey : "";
             }
             CoopGameConfig.Slots[ActiveKeyboardPlayerIndex].Device = CoopDeviceType.Keyboard;
+            CoopGameConfig.Slots[ActiveKeyboardPlayerIndex].JoystickKey = "";
         }
 
         // Make sure no non-keyboard local slot is left without a gamepad (or shares one).

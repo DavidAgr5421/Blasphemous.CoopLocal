@@ -6,8 +6,8 @@ namespace Blasphemous.CoopLocal.MultiPlayer;
 
 /// <summary>
 /// Modal shown when the host starts an existing save slot. Offers two options:
-/// continue with the saved configuration, or edit the local players first (every local player in use, online slots excluded)
-/// and then continue. Back/Esc closes the modal and returns to the save slot screen.
+/// continue straight away with the saved configuration (players, controls and saved gamepad bindings), or edit the players
+/// first (the player list of <see cref="CoopMatchConfigUI"/>). Back/Esc closes the modal and returns to the save slot screen.
 /// </summary>
 public class CoopPrematchChoiceUI : MonoBehaviour
 {
@@ -27,12 +27,11 @@ public class CoopPrematchChoiceUI : MonoBehaviour
     private GameObject dialogObj;
     private Text[] optionTexts;
     private Outline[] optionOutlines;
-    private CoopPlayerCustomizeScreen customizeScreen;
 
-    private int slotIndex;
     private int selected;
     private float inputCooldown;
     private Action onContinue;
+    private Action onEdit;
     private Action onCancel;
     private Font gameFont;
 
@@ -45,9 +44,10 @@ public class CoopPrematchChoiceUI : MonoBehaviour
 
     /// <summary>
     /// Opens the choice for an existing save slot. <paramref name="onContinue"/> runs when the host keeps the saved
-    /// configuration or finishes editing; <paramref name="onCancel"/> when the modal is closed with Back/Esc.
+    /// configuration, <paramref name="onEdit"/> when it wants to edit the players first (the modal is already closed then);
+    /// <paramref name="onCancel"/> when the modal is closed with Back/Esc.
     /// </summary>
-    public static void Show(int slotIndex, Action onContinue, Action onCancel)
+    public static void Show(Action onContinue, Action onEdit, Action onCancel)
     {
         if (_instance == null)
         {
@@ -56,7 +56,7 @@ public class CoopPrematchChoiceUI : MonoBehaviour
             _instance = go.AddComponent<CoopPrematchChoiceUI>();
             _instance.BuildInterface();
         }
-        _instance.Open(slotIndex, onContinue, onCancel);
+        _instance.Open(onContinue, onEdit, onCancel);
     }
 
     private void BuildInterface()
@@ -120,7 +120,6 @@ public class CoopPrematchChoiceUI : MonoBehaviour
         Text hint = AddText(dialogObj.transform, "Hint", new Vector2(0f, -135f), new Vector2(580f, 25f), 13, new Color(0.65f, 0.65f, 0.70f, 1f));
         hint.text = "ENTER: elegir   ESC: volver a las ranuras";
 
-        customizeScreen = new CoopPlayerCustomizeScreen(rootCanvasObj.transform, gameFont);
         rootCanvasObj.SetActive(false);
     }
 
@@ -138,11 +137,11 @@ public class CoopPrematchChoiceUI : MonoBehaviour
         return text;
     }
 
-    private void Open(int slot, Action continueCallback, Action cancelCallback)
+    private void Open(Action continueCallback, Action editCallback, Action cancelCallback)
     {
         BuildInterface();
-        slotIndex = slot;
         onContinue = continueCallback;
+        onEdit = editCallback;
         onCancel = cancelCallback;
         selected = 0;
         inputCooldown = 0.25f;
@@ -164,8 +163,10 @@ public class CoopPrematchChoiceUI : MonoBehaviour
     private void Close()
     {
         IsOpen = false;
-        if (customizeScreen != null) customizeScreen.Hide();
         if (rootCanvasObj != null) rootCanvasObj.SetActive(false);
+        // Hand the vanilla menu navigation back (it is switched off while this modal is open)
+        if (UnityEngine.EventSystems.EventSystem.current != null)
+            UnityEngine.EventSystems.EventSystem.current.sendNavigationEvents = true;
     }
 
     private void Update()
@@ -181,13 +182,6 @@ public class CoopPrematchChoiceUI : MonoBehaviour
             {
                 es.SetSelectedGameObject(null);
             }
-        }
-
-        // Editing pages receive all input while they are visible
-        if (customizeScreen != null && customizeScreen.IsVisible)
-        {
-            customizeScreen.Update();
-            return;
         }
 
         if (inputCooldown > 0f)
@@ -221,52 +215,10 @@ public class CoopPrematchChoiceUI : MonoBehaviour
             }
             else
             {
-                StartEditing();
+                Close();
+                onEdit?.Invoke();
             }
         }
-    }
-
-    /// <summary>Opens the shared player pages over every local player in use; the values are saved before continuing.</summary>
-    private void StartEditing()
-    {
-        int[] localSlots = CoopLocalSlotCustomizer.LocalSlots(CoopGameConfig.PlayerCount);
-        if (localSlots.Length == 0)
-        {
-            Close();
-            onContinue?.Invoke();
-            return;
-        }
-
-        if (dialogObj != null) dialogObj.SetActive(false);
-        bool opened = CoopLocalSlotCustomizer.Open(customizeScreen, CoopCustomizeMode.HostMatchConfig, localSlots,
-            CoopGameConfig.PlayerCount, 0, OnEditingDone, OnEditingBack);
-        if (!opened)
-        {
-            OnEditingBack();
-            return;
-        }
-        nav.Reset();
-    }
-
-    private void OnEditingDone()
-    {
-        // Store the edited players in the save so the match config (which reloads the slot) keeps them
-        var slotData = CoopSaveManager.GetSlotData(slotIndex);
-        CoopSaveManager.SyncConfigFromGame(slotData);
-        CoopSaveManager.SaveSlot(slotIndex);
-
-        if (customizeScreen != null) customizeScreen.Hide();
-        if (dialogObj != null) dialogObj.SetActive(true);
-        Close();
-        onContinue?.Invoke();
-    }
-
-    private void OnEditingBack()
-    {
-        if (customizeScreen != null) customizeScreen.Hide();
-        if (dialogObj != null) dialogObj.SetActive(true);
-        inputCooldown = 0.25f;
-        nav.Reset();
     }
 
     private void UpdateVisuals()

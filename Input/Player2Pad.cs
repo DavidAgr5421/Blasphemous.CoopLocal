@@ -78,7 +78,8 @@ internal static class Player2Pad
         int joyIndex = 0;
         if (slotIndex >= 0 && slotIndex < CoopGameConfig.Slots.Length)
         {
-            switch (CoopGameConfig.Slots[slotIndex].Device)
+            PlayerSlotConfig cfg = CoopGameConfig.Slots[slotIndex];
+            switch (cfg.Device)
             {
                 case CoopDeviceType.Gamepad1: joyIndex = 0; break;
                 case CoopDeviceType.Gamepad2: joyIndex = 1; break;
@@ -86,6 +87,14 @@ internal static class Player2Pad
                 case CoopDeviceType.Gamepad4: joyIndex = 3; break;
                 default:
                     return null;
+            }
+
+            // A gamepad the player bound in the match setup wins over the positional Gamepad N -> n-th joystick rule.
+            if (!string.IsNullOrEmpty(cfg.JoystickKey))
+            {
+                Rewired.Joystick bound = FindJoystickByKey(cfg.JoystickKey);
+                if (bound != null) return bound;
+                LogMissingBindingOnce(slotIndex, cfg.JoystickKey);
             }
         }
         else
@@ -96,6 +105,111 @@ internal static class Player2Pad
         if (joyIndex >= 0 && joyIndex < joysticks.Count)
         {
             return joysticks[joyIndex];
+        }
+        return null;
+    }
+
+    // ---- Gamepad identity (match setup binding) ----------------------------------------------------------
+
+    private static readonly Dictionary<string, Rewired.Joystick> keyToJoystick = new Dictionary<string, Rewired.Joystick>();
+    private static int keyMapJoystickCount = -1;
+    private static readonly HashSet<string> loggedMissingBindings = new HashSet<string>();
+
+    /// <summary>
+    /// Stable identity of a connected gamepad across sessions: its device instance GUID when the platform provides one,
+    /// otherwise the hardware type GUID plus its order among connected pads of the same hardware.
+    /// </summary>
+    internal static string JoystickKey(Rewired.Joystick joystick)
+    {
+        if (joystick == null) return "";
+        try
+        {
+            Guid instance = joystick.deviceInstanceGuid;
+            if (instance != Guid.Empty) return "I:" + instance.ToString("N");
+
+            Guid hardware = joystick.hardwareTypeGuid;
+            int ordinal = 0;
+            var joysticks = Rewired.ReInput.controllers.Joysticks;
+            for (int i = 0; i < joysticks.Count; i++)
+            {
+                if (joysticks[i] == joystick) break;
+                if (joysticks[i].hardwareTypeGuid == hardware) ordinal++;
+            }
+            return "H:" + hardware.ToString("N") + "#" + ordinal;
+        }
+        catch (Exception ex)
+        {
+            SwallowedExceptions.Report(ex, "Player2Pad.JoystickKey");
+            return "";
+        }
+    }
+
+    private static void RebuildKeyMap()
+    {
+        keyToJoystick.Clear();
+        var joysticks = Rewired.ReInput.controllers.Joysticks;
+        keyMapJoystickCount = joysticks == null ? 0 : joysticks.Count;
+        if (joysticks == null) return;
+        for (int i = 0; i < joysticks.Count; i++)
+        {
+            string key = JoystickKey(joysticks[i]);
+            if (key.Length > 0 && !keyToJoystick.ContainsKey(key)) keyToJoystick[key] = joysticks[i];
+        }
+    }
+
+    /// <summary>Connected gamepad with this key (see <see cref="JoystickKey"/>), or null.</summary>
+    internal static Rewired.Joystick FindJoystickByKey(string key)
+    {
+        if (string.IsNullOrEmpty(key) || !Rewired.ReInput.isReady || Rewired.ReInput.controllers == null) return null;
+        var joysticks = Rewired.ReInput.controllers.Joysticks;
+        if (joysticks == null) return null;
+        if (keyMapJoystickCount != joysticks.Count) RebuildKeyMap();
+
+        Rewired.Joystick found;
+        if (keyToJoystick.TryGetValue(key, out found))
+        {
+            if (found != null && found.isConnected) return found;
+            RebuildKeyMap();
+            if (keyToJoystick.TryGetValue(key, out found) && found != null && found.isConnected) return found;
+        }
+        return null;
+    }
+
+    /// <summary>Position of <paramref name="joystick"/> among the connected gamepads (0-based), or -1.</summary>
+    internal static int JoystickIndexOf(Rewired.Joystick joystick)
+    {
+        if (joystick == null || !Rewired.ReInput.isReady || Rewired.ReInput.controllers == null) return -1;
+        var joysticks = Rewired.ReInput.controllers.Joysticks;
+        for (int i = 0; joysticks != null && i < joysticks.Count; i++)
+            if (joysticks[i] == joystick) return i;
+        return -1;
+    }
+
+    private static void LogMissingBindingOnce(int slotIndex, string key)
+    {
+        if (!loggedMissingBindings.Add(slotIndex + "|" + key) || Main.CoopLocal == null) return;
+        Blasphemous.ModdingAPI.ModLog.Warn(
+            $"[Player2Pad] Slot P{slotIndex + 1}: saved gamepad '{key}' is not connected - falling back to the automatic gamepad assignment.", Main.CoopLocal);
+    }
+
+    /// <summary>Forgets which missing bindings were already logged (call after the bindings changed).</summary>
+    internal static void ResetBindingLog() { loggedMissingBindings.Clear(); }
+
+    /// <summary>
+    /// Match setup: scans the connected gamepads for a button pressed this frame. Returns the gamepad (null when none) and
+    /// whether the button was the Back/Select one, which the setup uses to cancel the "press any button" prompt.
+    /// </summary>
+    internal static Rewired.Joystick ScanButtonPress(out bool cancelButton)
+    {
+        cancelButton = false;
+        if (!Rewired.ReInput.isReady || Rewired.ReInput.controllers == null) return null;
+        var joysticks = Rewired.ReInput.controllers.Joysticks;
+        for (int i = 0; joysticks != null && i < joysticks.Count; i++)
+        {
+            Rewired.Joystick joy = joysticks[i];
+            if (joy == null) continue;
+            if (ButtonDown(joy, "Back", "Select", "View", "Share")) { cancelButton = true; return joy; }
+            if (joy.GetAnyButtonDown()) return joy;
         }
         return null;
     }

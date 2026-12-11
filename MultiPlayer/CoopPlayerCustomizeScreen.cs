@@ -24,6 +24,20 @@ internal interface ICoopCustomizeDevices
     bool Cycle(int page, int dir);
 }
 
+/// <summary>
+/// Local flows (new game setup, saved-match config): the control type of each page is fixed by the player list and a gamepad
+/// player must bind a physical gamepad ("Pulsa cualquier botón del mando") before the page can be confirmed.
+/// </summary>
+internal interface ICoopCustomizeBinding : ICoopCustomizeDevices
+{
+    /// <summary>True when the player of <paramref name="page"/> plays with a gamepad.</summary>
+    bool IsController(int page);
+    /// <summary>True when that gamepad is chosen and currently connected.</summary>
+    bool IsBound(int page);
+    /// <summary>Binds the gamepad with this key (Player2Pad.JoystickKey) to the page's player. Null on success, otherwise the message to show (e.g. already used by another player).</summary>
+    string TryBind(int page, string joystickKey);
+}
+
 /// <summary>Everything one run of the screen needs. <see cref="Players"/> are edited in place (name, color, skin).</summary>
 internal sealed class CoopCustomizeRequest
 {
@@ -78,6 +92,15 @@ internal sealed class CoopPlayerCustomizeScreen
     private bool cursorOn = true;
     private float cooldown;
     private readonly CoopMenuNav nav = new CoopMenuNav();
+
+    // Gamepad binding prompt (local flows only)
+    private GameObject bindingOverlay;
+    private Text bindingTitleText, bindingInfoText, bindingMessageText;
+    private bool binding;
+    private float bindingCooldown;
+    private int bindingPadCount = -1;
+
+    private ICoopCustomizeBinding Binding { get { return request != null ? request.Devices as ICoopCustomizeBinding : null; } }
 
     internal bool IsVisible { get { return root != null && root.activeSelf; } }
 
@@ -194,6 +217,18 @@ internal sealed class CoopPlayerCustomizeScreen
 
         legendText = AddText(root.transform, "Legend", new Vector2(0f, -318f), new Vector2(1240f, 30f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
 
+        // "Press any button on the controller" prompt over the whole page (last child = drawn on top)
+        bindingOverlay = Ui("BindingOverlay", root.transform, Vector2.zero, new Vector2(1320f, 720f));
+        Image bindingBg = bindingOverlay.AddComponent<Image>();
+        bindingBg.color = new Color(0.03f, 0.03f, 0.04f, 0.96f);
+        bindingBg.raycastTarget = false;
+        bindingTitleText = AddText(bindingOverlay.transform, "BindingTitle", new Vector2(0f, 90f), new Vector2(1200f, 60f), 30, TextAnchor.MiddleCenter, SelectedColor);
+        bindingInfoText = AddText(bindingOverlay.transform, "BindingInfo", new Vector2(0f, 20f), new Vector2(1200f, 36f), 18, TextAnchor.MiddleCenter, Color.white);
+        bindingMessageText = AddText(bindingOverlay.transform, "BindingMessage", new Vector2(0f, -40f), new Vector2(1200f, 36f), 18, TextAnchor.MiddleCenter, new Color(1f, 0.55f, 0.45f, 1f));
+        Text bindingLegend = AddText(bindingOverlay.transform, "BindingLegend", new Vector2(0f, -260f), new Vector2(1200f, 30f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
+        bindingLegend.text = "[Esc / Select (Back) del mando] Cancelar";
+        bindingOverlay.SetActive(false);
+
         root.SetActive(false);
     }
 
@@ -220,6 +255,8 @@ internal sealed class CoopPlayerCustomizeScreen
         page = Mathf.Clamp(req.StartPage, 0, drafts.Length - 1);
         selected = page == req.StartPage && req.StartPage > 0 ? RowConfirm : RowName;
         editingName = false;
+        binding = false;
+        if (bindingOverlay != null) bindingOverlay.SetActive(false);
         cooldown = 0.3f;
         nav.Reset();
         CoopGameSetupUI.ApplyGameFont(root);
@@ -228,11 +265,14 @@ internal sealed class CoopPlayerCustomizeScreen
         if (penitentPreview != null && !penitentPreview.SetVisible(true)) penitentPreviewFailed = true;
         CoopUiFontScaler.NotifyMenuShown();
         Refresh();
+        MaybeStartBinding();
     }
 
     internal void Hide()
     {
         editingName = false;
+        binding = false;
+        if (bindingOverlay != null) bindingOverlay.SetActive(false);
         if (penitentPreview != null) penitentPreview.SetVisible(false);
         if (root != null) root.SetActive(false);
     }
@@ -254,6 +294,12 @@ internal sealed class CoopPlayerCustomizeScreen
         }
 
         if (cooldown > 0f) { cooldown -= dt; return; }
+
+        if (binding)
+        {
+            HandleBinding(dt);
+            return;
+        }
 
         if (editingName)
         {
@@ -296,6 +342,7 @@ internal sealed class CoopPlayerCustomizeScreen
             }
             case RowDevice:
             {
+                if (Binding != null) { Sfx("event:/SFX/UI/ChangeTab"); return; } // fixed by the player list; Enter re-binds the gamepad
                 if (request.Devices != null)
                 {
                     if (!request.Devices.Cycle(page, dir)) { Sfx("event:/SFX/UI/ChangeTab"); return; }
@@ -329,8 +376,15 @@ internal sealed class CoopPlayerCustomizeScreen
                 break;
             case RowColor:
             case RowSkin:
-            case RowDevice:
                 Change(1);
+                break;
+            case RowDevice:
+                if (Binding != null)
+                {
+                    if (Binding.IsController(page)) StartBinding();
+                    else Sfx("event:/SFX/UI/ChangeTab");
+                }
+                else Change(1);
                 break;
             case RowConfirm:
                 Next();
@@ -341,8 +395,13 @@ internal sealed class CoopPlayerCustomizeScreen
         }
     }
 
+    private bool NeedsBinding { get { return Binding != null && Binding.IsController(page) && !Binding.IsBound(page); } }
+
     private void Next()
     {
+        // A gamepad player cannot continue without a gamepad bound
+        if (NeedsBinding) { StartBinding(); return; }
+
         Sfx("event:/SFX/UI/EquipItem");
         request.OnPageConfirmed?.Invoke(page);
         if (!IsLastPage)
@@ -352,6 +411,7 @@ internal sealed class CoopPlayerCustomizeScreen
             cooldown = 0.2f;
             nav.Reset();
             Refresh();
+            MaybeStartBinding();
             return;
         }
         Hide();
@@ -372,6 +432,79 @@ internal sealed class CoopPlayerCustomizeScreen
         }
         Hide();
         request.OnBack?.Invoke();
+    }
+
+    // ------------------------------------------------------------------ gamepad binding
+
+    private void MaybeStartBinding()
+    {
+        if (NeedsBinding) StartBinding();
+    }
+
+    private void StartBinding()
+    {
+        binding = true;
+        bindingCooldown = 0.35f; // the press that opened the prompt must not bind itself
+        bindingPadCount = -1;
+        selected = RowConfirm;
+        bindingTitleText.text = "Pulsa cualquier botón del mando para el Jugador " + PlayerNumber;
+        bindingMessageText.text = "";
+        UpdateBindingInfo();
+        bindingOverlay.SetActive(true);
+        bindingOverlay.transform.SetAsLastSibling();
+        Sfx("event:/SFX/UI/ButtonPress");
+        Refresh();
+    }
+
+    private void EndBinding()
+    {
+        binding = false;
+        bindingOverlay.SetActive(false);
+        cooldown = 0.25f;
+        nav.Reset();
+        Refresh();
+    }
+
+    private void UpdateBindingInfo()
+    {
+        int count = Rewired.ReInput.isReady && Rewired.ReInput.controllers != null && Rewired.ReInput.controllers.Joysticks != null
+            ? Rewired.ReInput.controllers.Joysticks.Count : 0;
+        if (count == bindingPadCount) return;
+        bindingPadCount = count;
+        bindingInfoText.text = count == 0 ? "No hay mandos conectados: conecta uno" : "Mandos conectados: " + count;
+    }
+
+    private void HandleBinding(float dt)
+    {
+        UpdateBindingInfo();
+        if (bindingCooldown > 0f) { bindingCooldown -= dt; return; }
+
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace))
+        {
+            Sfx("event:/SFX/UI/ChangeTab");
+            EndBinding();
+            return;
+        }
+
+        bool cancelButton;
+        Rewired.Joystick pad = Player2Pad.ScanButtonPress(out cancelButton);
+        if (pad == null) return;
+        if (cancelButton)
+        {
+            Sfx("event:/SFX/UI/ChangeTab");
+            EndBinding();
+            return;
+        }
+
+        string error = Binding != null ? Binding.TryBind(page, Player2Pad.JoystickKey(pad)) : "Mando no válido";
+        if (error != null)
+        {
+            bindingMessageText.text = error;
+            Sfx("event:/SFX/UI/ChangeTab");
+            return;
+        }
+        Sfx("event:/SFX/UI/EquipItem");
+        EndBinding();
     }
 
     private void HandleNameTyping()
@@ -454,7 +587,7 @@ internal sealed class CoopPlayerCustomizeScreen
         switch (request.Mode)
         {
             case CoopCustomizeMode.LocalSlotSetup: return "CONTINUAR";
-            case CoopCustomizeMode.HostMatchConfig: return "GUARDAR";
+            case CoopCustomizeMode.HostMatchConfig: return "COMENZAR PARTIDA";
             default: return "UNIRSE A LA SALA";
         }
     }
@@ -480,7 +613,10 @@ internal sealed class CoopPlayerCustomizeScreen
         values[RowName].text = editingName ? $"[ {name} ]  (Enter)" : $"[ {name} ]";
         values[RowColor].text = selected == RowColor ? $"◄  {pal.Name}  ►" : pal.Name;
         values[RowSkin].text = selected == RowSkin ? $"◄  {CoopGameConfig.GetSkinDisplayName(p.SkinId)}  ►" : CoopGameConfig.GetSkinDisplayName(p.SkinId);
-        values[RowDevice].text = selected == RowDevice ? $"◄  {device}  ►" : device;
+        if (Binding != null)
+            values[RowDevice].text = selected == RowDevice && Binding.IsController(page) ? $"{device}   [Enter: reasignar]" : device;
+        else
+            values[RowDevice].text = selected == RowDevice ? $"◄  {device}  ►" : device;
         values[RowConfirm].text = ConfirmLabel();
         values[RowBack].text = BackLabel();
 

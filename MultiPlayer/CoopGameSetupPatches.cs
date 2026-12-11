@@ -54,6 +54,28 @@ internal static class SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch
     internal static bool BypassIntercept;
     internal static int SuppressVanillaSaveSlotsFrames = 0;
 
+    /// <summary>
+    /// Continue-with-saved-config path: reports each saved gamepad binding of the active local players. A saved gamepad that is
+    /// not connected is not an error; Player2Pad.GetPadForSlot then uses the automatic assignment for that player.
+    /// </summary>
+    private static void LogSavedGamepadBindings()
+    {
+        if (Main.CoopLocal == null) return;
+        int count = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 1, 4) : 1;
+        for (int i = 0; i < count; i++)
+        {
+            PlayerSlotConfig cfg = CoopGameConfig.Slots[i];
+            bool pad = cfg.Device >= CoopDeviceType.Gamepad1 && cfg.Device <= CoopDeviceType.Gamepad4;
+            if (!pad || string.IsNullOrEmpty(cfg.JoystickKey)) continue;
+            bool connected = Player2Pad.FindJoystickByKey(cfg.JoystickKey) != null;
+            Blasphemous.ModdingAPI.ModLog.Info(
+                connected
+                    ? $"[Setup] P{i + 1}: saved gamepad '{cfg.JoystickKey}' is connected and will be used."
+                    : $"[Setup] P{i + 1}: saved gamepad '{cfg.JoystickKey}' is not connected - using the automatic gamepad assignment.",
+                Main.CoopLocal);
+        }
+    }
+
     private static bool Prefix(SelectSaveSlots __instance, int idxSlot)
     {
         if (BypassIntercept) return true;
@@ -129,45 +151,50 @@ internal static class SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch
             {
                 // PARTIDA EXISTENTE -> Menú de configuración de partida ya creada
                 // (añadir/eliminar jugadores, alternar local/online con confirmación, verificar código de sala)
-                // Prematch choice first: keep the saved configuration or edit the local players, then the usual lobby.
-                Action showMatchConfig = () => CoopMatchConfigUI.Show(
-                    slotIndex: capturedSlot,
-                    slot: targetSlot,
-                    onPlay: () =>
+                // Prematch choice first: continue with the saved configuration (players, controls and saved gamepad bindings),
+                // or edit the players in the player list before playing.
+                Action playSavedMatch = () =>
+                {
+                    BypassIntercept = true;
+
+                    var currentSlotData = CoopSaveManager.GetSlotData(capturedSlot);
+                    CoopSaveManager.SyncConfigFromGame(currentSlotData);
+                    currentSlotData.HasCompletedSetup = true;
+                    CoopSaveManager.SaveSlot(capturedSlot);
+
+                    if (CoopGameConfig.IsCoopEnabled && (
+                        CoopGameConfig.Slots[1].Device == CoopDeviceType.RemoteSteam ||
+                        CoopGameConfig.Slots[2].Device == CoopDeviceType.RemoteSteam ||
+                        CoopGameConfig.Slots[3].Device == CoopDeviceType.RemoteSteam))
                     {
-                        BypassIntercept = true;
-
-                        var currentSlotData = CoopSaveManager.GetSlotData(capturedSlot);
-                        CoopSaveManager.SyncConfigFromGame(currentSlotData);
-                        currentSlotData.HasCompletedSetup = true;
-                        CoopSaveManager.SaveSlot(capturedSlot);
-
-                        if (CoopGameConfig.IsCoopEnabled && (
-                            CoopGameConfig.Slots[1].Device == CoopDeviceType.RemoteSteam ||
-                            CoopGameConfig.Slots[2].Device == CoopDeviceType.RemoteSteam ||
-                            CoopGameConfig.Slots[3].Device == CoopDeviceType.RemoteSteam))
+                        if (CoopLobbyManager.State != LobbyConnectionState.Hosting)
                         {
-                            if (CoopLobbyManager.State != LobbyConnectionState.Hosting)
+                            CoopLobbyManager.Instance.CreateHostLobby((success, code) =>
                             {
-                                CoopLobbyManager.Instance.CreateHostLobby((success, code) =>
+                                if (success && Main.CoopLocal != null)
                                 {
-                                    if (success && Main.CoopLocal != null)
-                                    {
-                                        Blasphemous.ModdingAPI.ModLog.Info($"[Host] Sala Steam creada para slot {capturedSlot} con código: {code}", Main.CoopLocal);
-                                    }
-                                });
-                            }
+                                    Blasphemous.ModdingAPI.ModLog.Info($"[Host] Sala Steam creada para slot {capturedSlot} con código: {code}", Main.CoopLocal);
+                                }
+                            });
                         }
-
-                        instance.OnAcceptSlots(capturedSlot);
-                        BypassIntercept = false;
-                    },
-                    onCancel: () =>
-                    {
-                        CoopGameSetupPatches.RestoreSaveSlotsMenu(instance, capturedSlot);
                     }
-                );
-                CoopPrematchChoiceUI.Show(capturedSlot, showMatchConfig, () => CoopGameSetupPatches.RestoreSaveSlotsMenu(instance, capturedSlot));
+
+                    instance.OnAcceptSlots(capturedSlot);
+                    BypassIntercept = false;
+                };
+
+                Action backToSlots = () => CoopGameSetupPatches.RestoreSaveSlotsMenu(instance, capturedSlot);
+
+                CoopPrematchChoiceUI.Show(
+                    onContinue: () =>
+                    {
+                        // Saved configuration as is: a saved gamepad that is no longer connected falls back to the automatic assignment
+                        // (logged once by Player2Pad.GetPadForSlot).
+                        LogSavedGamepadBindings();
+                        playSavedMatch();
+                    },
+                    onEdit: () => CoopMatchConfigUI.Show(slotIndex: capturedSlot, slot: targetSlot, onPlay: playSavedMatch, onCancel: backToSlots),
+                    onCancel: backToSlots);
             }
             return false;
         }

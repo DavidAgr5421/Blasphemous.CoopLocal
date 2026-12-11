@@ -20,6 +20,8 @@ public sealed class PlayerCoopData
     public string Name = "";
     public int ColorIndex = 0;
     public CoopDeviceType Device = CoopDeviceType.Unassigned;
+    /// <summary>Gamepad bound to this player in the match setup (Player2Pad.JoystickKey); empty = automatic assignment.</summary>
+    public string JoystickKey = "";
     public string SkinId = "";
     public bool PendingRevive = false;
 
@@ -65,6 +67,7 @@ public sealed class PlayerCoopData
             Name = def.Name;
             ColorIndex = def.ColorIndex;
             Device = def.Device;
+            JoystickKey = def.JoystickKey ?? "";
             SkinId = def.SkinId;
         }
         else
@@ -72,6 +75,7 @@ public sealed class PlayerCoopData
             Name = $"P{PlayerIndex + 1}";
             ColorIndex = Mathf.Clamp(PlayerIndex, 0, CoopGameConfig.Palette.Length - 1);
             Device = CoopDeviceType.Unassigned;
+            JoystickKey = "";
             SkinId = "PENITENT_DEFAULT";
         }
 
@@ -423,6 +427,7 @@ internal static class CoopSaveManager
                 if (!string.IsNullOrEmpty(pData.Name)) CoopGameConfig.Slots[i].Name = pData.Name;
                 CoopGameConfig.Slots[i].ColorIndex = Mathf.Clamp(pData.ColorIndex, 0, CoopGameConfig.Palette.Length - 1);
                 CoopGameConfig.Slots[i].Device = pData.Device;
+                CoopGameConfig.Slots[i].JoystickKey = pData.JoystickKey ?? "";
                 if (!string.IsNullOrEmpty(pData.SkinId)) CoopGameConfig.Slots[i].SkinId = pData.SkinId;
             }
         }
@@ -453,11 +458,13 @@ internal static class CoopSaveManager
                 if (CoopGameConfig.IsConnectedRemoteSlot(i))
                 {
                     pData.Device = CoopGameConfig.Slots[i].Device;
+                    pData.JoystickKey = "";
                     continue;
                 }
                 pData.Name = CoopGameConfig.Slots[i].Name;
                 pData.ColorIndex = CoopGameConfig.Slots[i].ColorIndex;
                 pData.Device = CoopGameConfig.Slots[i].Device;
+                pData.JoystickKey = CoopGameConfig.Slots[i].JoystickKey ?? "";
                 pData.SkinId = CoopGameConfig.Slots[i].SkinId;
             }
         }
@@ -516,6 +523,7 @@ internal static class CoopSaveManager
             sb.AppendLine($"Name={p.Name}");
             sb.AppendLine($"ColorIndex={p.ColorIndex}");
             sb.AppendLine($"Device={p.Device}");
+            sb.AppendLine($"JoystickKey={p.JoystickKey}");
             sb.AppendLine($"SkinId={p.SkinId}");
             sb.AppendLine($"PendingRevive={p.PendingRevive}");
             sb.AppendLine($"HasLastOnline={p.HasLastOnline}");
@@ -654,6 +662,7 @@ internal static class CoopSaveManager
                 DashParryDebugLog.LogOnce($"CoopSaveManager.ParseDevice:{val}", $"[CoopSaveManager] Error parseando Device='{val}': {ex.Message}", isWarning: true);
             }
         }
+        else if (key.Equals("JoystickKey", StringComparison.OrdinalIgnoreCase)) p.JoystickKey = val;
         else if (key.Equals("SkinId", StringComparison.OrdinalIgnoreCase)) p.SkinId = val;
         else if (key.Equals("PendingRevive", StringComparison.OrdinalIgnoreCase)) { if (bool.TryParse(val, out bool b)) p.PendingRevive = b; }
         else if (key.Equals("HasLastOnline", StringComparison.OrdinalIgnoreCase)) { if (bool.TryParse(val, out bool lo)) p.HasLastOnline = lo; }
