@@ -3,33 +3,37 @@ using System.Collections;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using Blasphemous.CoopLocal.MultiPlayer;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.Networking;
+using UnityEngine.UI;
 using Version = System.Version;
 
 namespace Blasphemous.CoopLocal;
 
 /// <summary>
-/// Comprobación de actualizaciones al abrir el juego. Consulta la última Release de GitHub; si hay una versión mayor
-/// que la instalada, muestra un aviso en el menú (Y = actualizar, N = más tarde, S = no avisar de esta versión).
+/// Comprobación de actualizaciones al abrir el juego. Consulta las Releases de GitHub y se queda con la versión estable
+/// más alta (se ignoran borradores, pre-releases y etiquetas con sufijo como "v1.0.2-test"). Si es mayor que la
+/// instalada, muestra un diálogo con el estilo de los menús del mod (Actualizar / Más tarde / No avisar de esta versión).
 /// Al aceptar descarga el paquete y deja un script que lo instala cuando el juego se cierre (no se puede sustituir el
 /// DLL mientras está en uso). Se desactiva con <c>AutoUpdate = false</c> en CoopLocal.cfg. Sin red: no hace nada.
 /// </summary>
 internal sealed class CoopUpdater : MonoBehaviour
 {
-    private const string LatestUrl = "https://codeberg.org/api/v1/repos/David542agr/BlasphemousCoopMod/releases/latest";
+    private const string ReleasesUrl = "https://api.github.com/repos/DavidAgr5421/Blasphemous.CoopLocal/releases?per_page=30";
     private const float StartDelay = 4f;
 
-    private enum State { Idle, Checking, Available, Downloading, Ready, Failed }
+    private enum State { Idle, Checking, Available, Downloading, Notice }
 
     private static CoopUpdater _instance;
     private State state = State.Idle;
     private string newVersion = "";
     private string assetUrl = "";
-    private string message = "";
-    private float messageUntil;
-    private GUIStyle boxStyle, textStyle;
+    private string noticeText = "";
+
+    /// <summary>The update dialog is on screen (blocks the vanilla menus like the other coop modals).</summary>
+    internal static bool IsOpen { get { return _instance != null && _instance.root != null && _instance.root.activeSelf; } }
 
     internal static void EnsureCreated()
     {
@@ -49,7 +53,7 @@ internal sealed class CoopUpdater : MonoBehaviour
     {
         yield return new WaitForSeconds(StartDelay);
         state = State.Checking;
-        UnityWebRequest req = UnityWebRequest.Get(LatestUrl);
+        UnityWebRequest req = UnityWebRequest.Get(ReleasesUrl);
         req.SetRequestHeader("Accept", "application/vnd.github+json");
         req.SetRequestHeader("User-Agent", "CoopLocal-Updater");
         req.timeout = 15;
@@ -65,28 +69,38 @@ internal sealed class CoopUpdater : MonoBehaviour
 
         try
         {
-            JObject rel = JObject.Parse(req.downloadHandler.text);
-            string tag = (string)rel["tag_name"] ?? "";
-            Version remote, local;
-            if (!TryParseVersion(tag, out remote) || !TryParseVersion(ModInfo.MOD_VERSION, out local) || remote <= local)
+            Version local;
+            if (!TryParseStableVersion(ModInfo.MOD_VERSION, out local))
             {
+                Log("Versión instalada no reconocida: " + ModInfo.MOD_VERSION);
                 state = State.Idle;
-                req.Dispose();
-                yield break;
             }
-
-            foreach (JToken a in (JArray)rel["assets"])
+            else
             {
-                string name = (string)a["name"] ?? "";
-                if (name.StartsWith("BlasphemousCoopLocal-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                Version best = null;
+                string bestAsset = "";
+                foreach (JToken rel in JArray.Parse(req.downloadHandler.text))
                 {
-                    assetUrl = (string)a["browser_download_url"] ?? "";
-                    break;
+                    // Solo releases publicadas y estables: los tests / pre-releases nunca se ofrecen
+                    if ((bool?)rel["draft"] == true || (bool?)rel["prerelease"] == true) continue;
+                    Version v;
+                    if (!TryParseStableVersion((string)rel["tag_name"], out v)) continue;
+                    if (best != null && v <= best) continue;
+                    string url = FindPackageAsset(rel["assets"] as JArray);
+                    if (url.Length == 0) continue;
+                    best = v;
+                    bestAsset = url;
                 }
+
+                if (best != null && best > local)
+                {
+                    newVersion = best.ToString();
+                    assetUrl = bestAsset;
+                    state = ReadSkipped() != newVersion ? State.Available : State.Idle;
+                }
+                else state = State.Idle;
+                Log("Versión instalada " + ModInfo.MOD_VERSION + ", última estable " + (best != null ? best.ToString() : "ninguna") + " -> " + state);
             }
-            newVersion = remote.ToString();
-            state = (assetUrl.Length > 0 && ReadSkipped() != newVersion) ? State.Available : State.Idle;
-            Log("Versión instalada " + ModInfo.MOD_VERSION + ", última " + newVersion + " -> " + state);
         }
         catch (Exception e)
         {
@@ -96,14 +110,27 @@ internal sealed class CoopUpdater : MonoBehaviour
         req.Dispose();
     }
 
-    private static bool TryParseVersion(string text, out Version v)
+    private static string FindPackageAsset(JArray assets)
+    {
+        if (assets == null) return "";
+        foreach (JToken a in assets)
+        {
+            string name = (string)a["name"] ?? "";
+            if (name.StartsWith("BlasphemousCoopLocal-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                return (string)a["browser_download_url"] ?? "";
+        }
+        return "";
+    }
+
+    /// <summary>"v1.2.3" / "1.2.3" only: any suffix ("-test", "-diag.1", "+build") or a "test" tag is not a stable release.</summary>
+    private static bool TryParseStableVersion(string text, out Version v)
     {
         v = null;
         if (string.IsNullOrEmpty(text)) return false;
         text = text.Trim();
+        if (text.IndexOf("test", StringComparison.OrdinalIgnoreCase) >= 0) return false;
         if (text.StartsWith("v") || text.StartsWith("V")) text = text.Substring(1);
-        int dash = text.IndexOfAny(new[] { '-', '+' });
-        if (dash >= 0) text = text.Substring(0, dash);
+        if (text.IndexOfAny(new[] { '-', '+' }) >= 0) return false;
         try { v = new Version(text); return true; }
         catch (Exception) { return false; }
     }
@@ -121,7 +148,7 @@ internal sealed class CoopUpdater : MonoBehaviour
 
         if (req.isNetworkError || req.isHttpError || req.downloadHandler.data == null || req.downloadHandler.data.Length < 1024)
         {
-            Fail("No se pudo descargar la actualización: " + req.error);
+            Notice("No se pudo descargar la actualización.\n" + req.error);
             req.Dispose();
             yield break;
         }
@@ -131,12 +158,11 @@ internal sealed class CoopUpdater : MonoBehaviour
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(zip, req.downloadHandler.data);
             LaunchApplyScript(dir, zip);
-            state = State.Ready;
-            Say("Actualización " + newVersion + " descargada. Se instalará al cerrar el juego.", 10f);
+            Notice("Versión " + newVersion + " descargada.\nSe instalará automáticamente al cerrar el juego.");
         }
         catch (Exception e)
         {
-            Fail("No se pudo preparar la actualización: " + e.Message);
+            Notice("No se pudo preparar la actualización.\n" + e.Message);
         }
         req.Dispose();
     }
@@ -187,48 +213,215 @@ internal sealed class CoopUpdater : MonoBehaviour
 
     private static string Esc(string s) { return s.Replace("'", "''"); }
 
-    // ------------------------------------------------------------------ interfaz
+    // ------------------------------------------------------------------ diálogo (mismo estilo que los menús del mod)
+    private const int BtnUpdate = 0, BtnLater = 1, BtnSkip = 2;
+    private static readonly Color BodyColor = new Color(0.85f, 0.85f, 0.85f, 1f);
+
+    private GameObject root;
+    private Text titleText, bodyText, legendText;
+    private readonly GameObject[] btnObjs = new GameObject[3];
+    private readonly Image[] btnBgs = new Image[3];
+    private readonly Text[] btnTexts = new Text[3];
+    private readonly Color[] btnBase =
+    {
+        new Color(0.12f, 0.28f, 0.16f, 0.95f),
+        new Color(0.16f, 0.16f, 0.20f, 0.95f),
+        new Color(0.25f, 0.12f, 0.10f, 0.95f)
+    };
+    private int selected;
+    private float cooldown;
+    private readonly CoopMenuNav nav = new CoopMenuNav();
+
     private bool InGameplay()
     {
         try { return Framework.Managers.Core.Logic != null && Framework.Managers.Core.Logic.Penitent != null; }
         catch (Exception) { return false; }
     }
 
+    private static bool OtherModalOpen()
+    {
+        return CoopGameSetupUI.IsOpen || CoopJoinLobbyUI.IsOpen || CoopMatchConfigUI.IsOpen || CoopPrematchChoiceUI.IsOpen;
+    }
+
     private void Update()
     {
-        if (state != State.Available || InGameplay()) return;
-        if (Input.GetKeyDown(KeyCode.Y)) StartCoroutine(DownloadRoutine());
-        else if (Input.GetKeyDown(KeyCode.N)) state = State.Idle;
-        else if (Input.GetKeyDown(KeyCode.S)) { WriteSkipped(newVersion); state = State.Idle; }
-    }
-
-    private void OnGUI()
-    {
-        string text = null;
-        if (state == State.Available && !InGameplay())
-            text = "CoopLocal: hay una versión nueva (" + newVersion + ", tienes la " + ModInfo.MOD_VERSION + ").\n[Y] Actualizar     [N] Más tarde     [S] No avisar de esta versión";
-        else if (state == State.Downloading)
-            text = "CoopLocal: descargando la versión " + newVersion + "...";
-        else if (message.Length > 0 && Time.unscaledTime < messageUntil)
-            text = message;
-        if (text == null) return;
-
-        if (boxStyle == null)
+        bool want = (state == State.Available || state == State.Downloading || state == State.Notice)
+                    && !InGameplay() && !OtherModalOpen();
+        if (!want)
         {
-            boxStyle = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 18, wordWrap = true };
-            textStyle = boxStyle;
+            if (root != null && root.activeSelf) SetVisible(false);
+            return;
         }
-        float w = Mathf.Min(760f, Screen.width - 40f);
-        GUI.Box(new Rect((Screen.width - w) / 2f, 24f, w, 76f), text, textStyle);
+        if (root == null) Build();
+        if (!root.activeSelf) { SetVisible(true); selected = BtnUpdate; cooldown = 0.35f; nav.Reset(); }
+
+        // Keep the vanilla menu from reacting to the same keys while the dialog is up
+        var es = UnityEngine.EventSystems.EventSystem.current;
+        if (es != null) { es.sendNavigationEvents = false; if (es.currentSelectedGameObject != null) es.SetSelectedGameObject(null); }
+
+        Refresh();
+        if (cooldown > 0f) { cooldown -= Time.unscaledDeltaTime; return; }
+        if (state == State.Downloading) return;
+
+        nav.Read();
+        if (state == State.Notice)
+        {
+            if (nav.Confirm || nav.Cancel) { Sfx("event:/SFX/UI/ChangeTab"); state = State.Idle; }
+            return;
+        }
+
+        // Available
+        if (nav.Cancel) { Sfx("event:/SFX/UI/ChangeTab"); state = State.Idle; return; }
+        if (nav.Up || nav.Down)
+        {
+            selected = (selected + (nav.Up ? -1 : 1) + 3) % 3;
+            Sfx("event:/SFX/UI/ChangeTab");
+            return;
+        }
+        if (nav.Confirm)
+        {
+            Sfx("event:/SFX/UI/ButtonPress");
+            if (selected == BtnUpdate) StartCoroutine(DownloadRoutine());
+            else if (selected == BtnSkip) { WriteSkipped(newVersion); state = State.Idle; }
+            else state = State.Idle;
+        }
     }
 
-    private void Say(string msg, float seconds) { message = msg; messageUntil = Time.unscaledTime + seconds; }
-
-    private void Fail(string msg)
+    private void SetVisible(bool on)
     {
-        Log(msg);
-        state = State.Failed;
-        Say(msg, 8f);
+        root.SetActive(on);
+        var es = UnityEngine.EventSystems.EventSystem.current;
+        if (!on && es != null && !OtherModalOpen()) es.sendNavigationEvents = true;
+        if (on) Sfx("event:/SFX/UI/ChangeTab");
+    }
+
+    private void Refresh()
+    {
+        string local = ModInfo.MOD_VERSION;
+        switch (state)
+        {
+            case State.Available:
+                titleText.text = "NUEVA VERSIÓN DISPONIBLE";
+                bodyText.text = "Hay una nueva versión de CoopLocal: " + newVersion + "  (tienes la " + local + ").\n" +
+                                "Se descargará ahora y se instalará al cerrar el juego.";
+                legendText.text = "[Arriba/Abajo] Seleccionar   |   [Enter / A] Aceptar   |   [Esc / B] Más tarde";
+                SetButton(BtnUpdate, true, "ACTUALIZAR");
+                SetButton(BtnLater, true, "MÁS TARDE");
+                SetButton(BtnSkip, true, "NO AVISAR DE ESTA VERSIÓN");
+                break;
+            case State.Downloading:
+                titleText.text = "ACTUALIZANDO";
+                bodyText.text = "Descargando la versión " + newVersion + "...";
+                legendText.text = "";
+                for (int i = 0; i < 3; i++) btnObjs[i].SetActive(false);
+                break;
+            default:
+                titleText.text = "ACTUALIZACIÓN";
+                bodyText.text = noticeText;
+                legendText.text = "[Enter / A] Aceptar";
+                selected = BtnLater;
+                SetButton(BtnUpdate, false, "");
+                SetButton(BtnLater, true, "ACEPTAR");
+                SetButton(BtnSkip, false, "");
+                break;
+        }
+    }
+
+    private void SetButton(int i, bool visible, string label)
+    {
+        if (btnObjs[i].activeSelf != visible) btnObjs[i].SetActive(visible);
+        if (!visible) return;
+        bool sel = selected == i;
+        Color b = btnBase[i];
+        btnTexts[i].text = label;
+        btnTexts[i].color = sel ? Color.yellow : Color.white;
+        btnBgs[i].color = sel ? new Color(Mathf.Min(1f, b.r + 0.12f), Mathf.Min(1f, b.g + 0.12f), Mathf.Min(1f, b.b + 0.12f), 1f) : b;
+    }
+
+    private void Notice(string text)
+    {
+        noticeText = text;
+        state = State.Notice;
+        Log(text.Replace("\n", " "));
+    }
+
+    private static GameObject Ui(string name, Transform parent, Vector2 pos, Vector2 size)
+    {
+        GameObject go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        RectTransform rt = go.GetComponent<RectTransform>();
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+        return go;
+    }
+
+    private static Text AddText(Transform parent, string name, Vector2 pos, Vector2 size, Font font, int fontSize, Color color)
+    {
+        Text t = Ui(name, parent, pos, size).AddComponent<Text>();
+        t.font = font;
+        t.fontSize = fontSize;
+        t.alignment = TextAnchor.MiddleCenter;
+        t.color = color;
+        t.horizontalOverflow = HorizontalWrapMode.Wrap;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.raycastTarget = false;
+        return t;
+    }
+
+    private void Build()
+    {
+        Font font = CoopGameSetupUI.GetGameFont();
+
+        root = new GameObject("CoopUpdateCanvas", typeof(RectTransform));
+        root.transform.SetParent(transform, false);
+        Canvas canvas = root.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 32600;
+        CanvasScaler scaler = root.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.matchWidthOrHeight = 0.5f;
+        root.AddComponent<GraphicRaycaster>();
+
+        GameObject overlay = Ui("DarkOverlay", root.transform, Vector2.zero, Vector2.zero);
+        RectTransform ort = overlay.GetComponent<RectTransform>();
+        ort.anchorMin = Vector2.zero;
+        ort.anchorMax = Vector2.one;
+        Image oimg = overlay.AddComponent<Image>();
+        oimg.color = new Color(0.03f, 0.03f, 0.04f, 0.85f);
+        CoopUiStyle.StyleOverlay(oimg);
+
+        GameObject panel = Ui("Panel", root.transform, Vector2.zero, new Vector2(900f, 470f));
+        Image pimg = panel.AddComponent<Image>();
+        pimg.color = new Color(0.08f, 0.08f, 0.10f, 0.98f);
+        Outline pout = panel.AddComponent<Outline>();
+        pout.effectColor = new Color(0.75f, 0.55f, 0.20f, 0.85f);
+        pout.effectDistance = new Vector2(2.5f, -2.5f);
+        CoopUiStyle.StylePanel(panel);
+
+        titleText = AddText(panel.transform, "Title", new Vector2(0f, 190f), new Vector2(820f, 44f), font, 26, Color.white);
+        CoopUiStyle.StyleTitle(titleText);
+        CoopUiStyle.AddDivider(panel.transform, new Vector2(0f, 155f), 740f);
+        bodyText = AddText(panel.transform, "Body", new Vector2(0f, 90f), new Vector2(800f, 90f), font, 18, BodyColor);
+
+        for (int i = 0; i < 3; i++)
+        {
+            GameObject btn = Ui("Button_" + i, panel.transform, new Vector2(0f, 5f - i * 64f), new Vector2(520f, 52f));
+            btnObjs[i] = btn;
+            btnBgs[i] = btn.AddComponent<Image>();
+            btnBgs[i].raycastTarget = false;
+            CoopUiStyle.StyleCard(btn);
+            btnTexts[i] = AddText(btn.transform, "Text", Vector2.zero, new Vector2(500f, 48f), font, 20, Color.white);
+        }
+
+        legendText = AddText(panel.transform, "Legend", new Vector2(0f, -200f), new Vector2(840f, 30f), font, 14, new Color(0.65f, 0.65f, 0.65f, 1f));
+        root.SetActive(false);
+    }
+
+    private static void Sfx(string ev)
+    {
+        try { Framework.Managers.Core.Audio?.PlayOneShot(ev); }
+        catch (Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "CoopUpdater.cs:Sfx"); }
     }
 
     // ------------------------------------------------------------------ versión omitida

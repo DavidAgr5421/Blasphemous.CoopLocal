@@ -15,7 +15,8 @@ namespace Blasphemous.CoopLocal.MultiPlayer;
 internal static class CoopGameSetupPatches
 {
     public static bool IsAnyCoopModalOpen =>
-        CoopGameSetupUI.IsOpen || CoopJoinLobbyUI.IsOpen || CoopMatchConfigUI.IsOpen || CoopPrematchChoiceUI.IsOpen;
+        CoopGameSetupUI.IsOpen || CoopJoinLobbyUI.IsOpen || CoopMatchConfigUI.IsOpen || CoopPrematchChoiceUI.IsOpen
+        || Blasphemous.CoopLocal.CoopUpdater.IsOpen;
 
     internal static void RestoreSaveSlotsMenu(SelectSaveSlots instance, int capturedSlot)
     {
