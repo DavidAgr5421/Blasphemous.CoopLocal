@@ -74,14 +74,14 @@ internal static class CoopPlayerVfxEvents
     [HarmonyPatch(typeof(SwordAnimatorInyector), nameof(SwordAnimatorInyector.SetSlashAnimation))]
     internal static class SwordAnimatorInyector_SetSlashAnimation_Vfx_Patch
     {
-        private static void Postfix(SwordAnimatorInyector __instance, PenitentSword.SwordSlash slash)
+        private static void Postfix(SwordAnimatorInyector __instance, PenitentSword.SwordSlash slashType)
         {
             try
             {
                 if (!CanSend() || __instance == null || !__instance.enabled) return;
                 Penitent pen = __instance.OwnerEntity as Penitent ?? __instance.GetComponentInParent<Penitent>();
                 if (pen == null) return;
-                int packed = (((int)slash.Type & 0xFF) << 16) | ((slash.Level & 0xFF) << 8) | (slash.Color & 0xFF);
+                int packed = (((int)slashType.Type & 0xFF) << 16) | ((slashType.Level & 0xFF) << 8) | (slashType.Color & 0xFF);
                 Broadcast(pen, PlayerVfxKind.SwordSlash, packed);
             }
             catch (System.Exception e) { SwallowedExceptions.Report(e, "CoopPlayerVfx.slash"); }

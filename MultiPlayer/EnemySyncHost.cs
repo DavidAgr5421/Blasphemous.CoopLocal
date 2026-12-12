@@ -179,7 +179,7 @@ internal static class EnemySyncHost
         }
         catch (Exception ex)
         {
-            Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] OnEntityDeath failed: {ex}", Main.CoopLocal);
+            if (Main.CoopLocal != null) Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] OnEntityDeath failed: {ex}", Main.CoopLocal);
         }
     }
 
@@ -199,11 +199,11 @@ internal static class EnemySyncHost
             });
             foreach (CSteamID id in CoopNetworkManager.ConnectedClientIds())
                 CoopNetworkManager.SendPacket(id, packet, CoopNetworkManager.CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
-            Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync] RespawnAll enviado (respawn={respawn})", Main.CoopLocal);
+            if (Main.CoopLocal != null) Blasphemous.ModdingAPI.ModLog.Info($"[EnemySync] RespawnAll enviado (respawn={respawn})", Main.CoopLocal);
         }
         catch (Exception ex)
         {
-            Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] BroadcastRespawn failed: {ex}", Main.CoopLocal);
+            if (Main.CoopLocal != null) Blasphemous.ModdingAPI.ModLog.Error($"[EnemySync] BroadcastRespawn failed: {ex}", Main.CoopLocal);
         }
     }
 
