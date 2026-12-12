@@ -1517,6 +1517,7 @@ public class CoopNetworkManager : MonoBehaviour
                     }
                     if (!_quitting && SteamManager.Initialized)
                     {
+                        SendPacket(session.SteamId, CoopNetworkProtocol.SerializeSimple(CoopPacketType.Disconnect), CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
                         SteamNetworking.CloseP2PSessionWithUser(session.SteamId);
                     }
                 }

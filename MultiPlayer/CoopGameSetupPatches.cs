@@ -20,7 +20,7 @@ internal static class CoopGameSetupPatches
 
     internal static void RestoreSaveSlotsMenu(SelectSaveSlots instance, int capturedSlot)
     {
-        SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch.SuppressVanillaSaveSlotsFrames = 5;
+        SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch.SuppressVanillaSaveSlotsFrames = 0;
         try
         {
             var isShowingProp = Reflect.Property(typeof(SelectSaveSlots), "IsShowing");
@@ -42,6 +42,28 @@ internal static class CoopGameSetupPatches
         catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "CoopGameSetupPatches.cs:41"); }
 
         instance.OnSelectedSlots(capturedSlot);
+
+        try
+        {
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es != null)
+            {
+                es.sendNavigationEvents = true;
+                var slotsField = Reflect.Field(typeof(SelectSaveSlots), "slots");
+                var slots = slotsField?.GetValue(instance) as List<SaveSlot>;
+                if (slots != null && capturedSlot >= 0 && capturedSlot < slots.Count && slots[capturedSlot] != null)
+                {
+                    var btn = slots[capturedSlot].GetComponent<EventsButton>() ?? slots[capturedSlot].GetComponentInChildren<EventsButton>();
+                    if (btn != null && btn.gameObject.activeInHierarchy)
+                    {
+                        es.SetSelectedGameObject(btn.gameObject);
+                    }
+                }
+            }
+        }
+        catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "CoopGameSetupPatches.RestoreFocus"); }
+
+        SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch.SuppressVanillaSaveSlotsFrames = 5;
     }
 }
 
@@ -241,7 +263,7 @@ internal static class SelectSaveSlots_OnSelectedSlots_LoadConfig_Patch
 {
     private static bool Prefix()
     {
-        if (CoopGameSetupPatches.IsAnyCoopModalOpen || SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch.SuppressVanillaSaveSlotsFrames > 0)
+        if (CoopGameSetupPatches.IsAnyCoopModalOpen)
         {
             return false;
         }
@@ -250,7 +272,7 @@ internal static class SelectSaveSlots_OnSelectedSlots_LoadConfig_Patch
 
     private static void Postfix(int idxSlot)
     {
-        if (CoopGameSetupPatches.IsAnyCoopModalOpen || SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch.SuppressVanillaSaveSlotsFrames > 0)
+        if (CoopGameSetupPatches.IsAnyCoopModalOpen)
         {
             return;
         }

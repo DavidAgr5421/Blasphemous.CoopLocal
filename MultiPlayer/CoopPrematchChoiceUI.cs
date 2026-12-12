@@ -59,6 +59,14 @@ public class CoopPrematchChoiceUI : MonoBehaviour
         _instance.Open(onContinue, onEdit, onCancel);
     }
 
+    public static void Hide()
+    {
+        if (_instance != null && IsOpen)
+        {
+            _instance.Close();
+        }
+    }
+
     private void BuildInterface()
     {
         if (rootCanvasObj != null) return;

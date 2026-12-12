@@ -455,6 +455,12 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         selectedControlIndex = 0;
         listenCooldownTimer = 0.25f;
 
+        if (UnityEngine.EventSystems.EventSystem.current != null)
+        {
+            UnityEngine.EventSystems.EventSystem.current.sendNavigationEvents = false;
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+        }
+
         // Pausar el juego
         if (Core.Logic != null)
         {
@@ -479,11 +485,18 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         LastClosedFrame = Time.frameCount;
         IsOpen = false;
         ActiveSlotIndex = -1;
+        isInControlsView = false;
         isListeningForInput = false;
+        isEditingName = false;
 
         if (rootCanvasObj != null)
         {
             rootCanvasObj.SetActive(false);
+        }
+
+        if (UnityEngine.EventSystems.EventSystem.current != null && !Blasphemous.CoopLocal.MultiPlayer.CoopGameSetupPatches.IsAnyCoopModalOpen)
+        {
+            UnityEngine.EventSystems.EventSystem.current.sendNavigationEvents = true;
         }
 
         // Reanudar el juego
@@ -982,23 +995,35 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
     private void ExitToMainMenu()
     {
+        if (Core.LevelManager != null && Core.LevelManager.InsideChangeLevel)
+        {
+            return;
+        }
+
         Hide();
+        CoopGameSetupUI.Hide();
+        Blasphemous.CoopLocal.MultiPlayer.CoopMatchConfigUI.Hide();
+        Blasphemous.CoopLocal.MultiPlayer.CoopPrematchChoiceUI.Hide();
+        Blasphemous.CoopLocal.MultiPlayer.CoopJoinLobbyUI.Hide();
+        Player2MenuView.SetActivePlayer(0);
+        CoopMenuOwnerBanner.HideAll();
 
         try
         {
-            // Guardado integral de persistencia vanilla y cooperativo
+            // Guardado integral de persistencia vanilla y cooperativo (antes de cerrar la sesión del host)
             bool isClient = Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient;
-            if (isClient)
-            {
-                Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.Instance.LeaveLobby();
-            }
-            else
+            if (!isClient)
             {
                 if (Core.Persistence != null)
                 {
-                    Core.Persistence.SaveGame();
+                    Core.Persistence.SaveGame(true);
                 }
                 CoopSaveManager.SaveCurrentSlot();
+            }
+
+            if (Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.State != Blasphemous.CoopLocal.MultiPlayer.LobbyConnectionState.Disconnected)
+            {
+                Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.Instance.LeaveLobby();
             }
 
             if (Core.Logic != null)
@@ -1008,16 +1033,21 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
             if (UIController.instance != null)
             {
+                UIController.instance.HideInventory();
                 UIController.instance.HidePauseMenu();
                 UIController.instance.HideMiriamTimer();
+                UIController.instance.HideBossHealth();
             }
 
-            // Restaurar teclado a P1 para navegar el menú principal
-            Player2Input.ResetToMainMenuInput();
+            if (UnityEngine.EventSystems.EventSystem.current != null)
+            {
+                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+                UnityEngine.EventSystems.EventSystem.current.sendNavigationEvents = true;
+            }
 
             if (Core.Logic != null)
             {
-                Core.Logic.LoadMenuScene();
+                Core.Logic.LoadMenuScene(true);
             }
         }
         catch (Exception ex)
@@ -1065,7 +1095,7 @@ internal static class UIController_Update_CoopPause_Patch
 
     private static bool Prefix(Gameplay.UI.UIController __instance)
     {
-        if (CoopPlayerPauseMenu.IsOpen || CoopDebugMenu.IsOpen)
+        if (CoopPlayerPauseMenu.IsOpen || CoopDebugMenu.IsOpen || Time.frameCount - CoopPlayerPauseMenu.LastClosedFrame <= 1)
         {
             return false;
         }

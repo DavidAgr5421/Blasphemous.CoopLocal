@@ -276,6 +276,7 @@ internal static class UIController_HudMenuOcclusion_Patch
     {
         try
         {
+            MultiPlayer.CoopMainMenuCloser.GuardGameplayEventSystem();
             Player2HudFadeSync.RefreshMenuOcclusion();
             CoopPurgeHUD.Tick();
             if (MultiPlayer.CoopNetworkManager.IsOnlineClient) Player2PurgePoints.Tick();

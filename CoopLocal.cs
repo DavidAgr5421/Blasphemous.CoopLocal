@@ -148,6 +148,7 @@ public class CoopLocal : BlasMod
 
         LevelManager.OnLevelLoaded += OnLevelLoaded;
         LevelManager.OnBeforeLevelLoad += OnBeforeLevelLoad_EnemySync;
+        LogicManager.GoToMainMenu += OnGoToMainMenu;
 
         Player2HudFadeSync.Initialize();
 
@@ -222,6 +223,7 @@ public class CoopLocal : BlasMod
 
         LevelManager.OnLevelLoaded -= OnLevelLoaded;
         LevelManager.OnBeforeLevelLoad -= OnBeforeLevelLoad_EnemySync;
+        LogicManager.GoToMainMenu -= OnGoToMainMenu;
 
         Player2HudFadeSync.Dispose();
 
@@ -289,6 +291,22 @@ public class CoopLocal : BlasMod
 
     // confirmed via the same log comparison) without needing to special-case any of them by name.
 
+    private void OnGoToMainMenu()
+    {
+        CoopPlayerPauseMenu.CloseMenu();
+        CoopGameSetupUI.Hide();
+        MultiPlayer.CoopMatchConfigUI.Hide();
+        MultiPlayer.CoopPrematchChoiceUI.Hide();
+        MultiPlayer.CoopJoinLobbyUI.Hide();
+        Player2MenuView.SetActivePlayer(0);
+        CoopMenuOwnerBanner.HideAll();
+
+        if (MultiPlayer.CoopLobbyManager.State != MultiPlayer.LobbyConnectionState.Disconnected)
+        {
+            MultiPlayer.CoopLobbyManager.Instance.LeaveLobby();
+        }
+    }
+
     private void OnBeforeLevelLoad_EnemySync(Level oldLevel, Level newLevel)
     {
         MultiPlayer.EnemySyncRegistry.Clear();
@@ -300,6 +318,22 @@ public class CoopLocal : BlasMod
         LastDoorTransitionTime = Time.time;
         DoorTransitionGuard.ResetOnLevelLoaded();
         Reflect.LogSummary();
+
+        bool isMenuScene = (Core.Logic != null && Core.Logic.IsMenuScene())
+            || (newLevel != null && !string.IsNullOrEmpty(newLevel.LevelName)
+                && newLevel.LevelName.StartsWith("MainMenu", System.StringComparison.OrdinalIgnoreCase));
+
+        if (isMenuScene)
+        {
+            OnGoToMainMenu();
+            MultiPlayer.CoopMainMenuCloser.ResetForMainMenuEntry();
+            Player2Input.ResetToMainMenuInput();
+            MultiPlayer.CoopClientWorldSync.Instance?.ClearPuppets();
+            return;
+        }
+
+        MultiPlayer.CoopMainMenuCloser.EnsureClosedInGameplay();
+
         // Scene-placed enemies (bosses...) get deterministic ids before scaling clones are made and SceneReady is sent.
         if (MultiPlayer.CoopNetworkManager.IsOnlineHost || MultiPlayer.CoopNetworkManager.IsOnlineClient)
             MultiPlayer.EnemySyncRegistry.RegisterScenePlaced();

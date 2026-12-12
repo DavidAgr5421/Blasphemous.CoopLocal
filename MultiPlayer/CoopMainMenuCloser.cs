@@ -2,56 +2,232 @@ using System;
 using System.Reflection;
 using Framework.Managers;
 using Gameplay.UI;
+using Gameplay.UI.Others;
 using Gameplay.UI.Others.MenuLogic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace Blasphemous.CoopLocal.MultiPlayer;
 
 /// <summary>
 /// Un cliente online entra en la partida del anfitrión con ChangeLevel directo, sin pasar por el flujo vanilla de
 /// "elegir ranura -> Jugar" (NewMainMenu.InternalPlay). Si estaba en el menú principal, ese menú (y su pantalla de ranuras)
-/// quedaba visible por debajo de la partida y se podía incluso iniciar otra. Esto lo cierra igual que lo haría InternalPlay.
+/// quedaba visible por debajo de la partida y se podía incluso iniciar otra. También limpia estado residual de MainMenu /
+/// KeepFocus / EventSystem en transiciones entre partida y menú principal.
 /// </summary>
 internal static class CoopMainMenuCloser
 {
+    private static readonly FieldInfo MainMenuWidgetField = Reflect.Field(typeof(UIController), "mainMenuWidget");
+    private static readonly FieldInfo SelectSaveSlotsWidgetField = Reflect.Field(typeof(NewMainMenu), "selectSaveSlotsWidget");
+    private static readonly FieldInfo IsChoosingBackgroundField = Reflect.Field(typeof(NewMainMenu), "isChoosingBackground");
+    private static readonly FieldInfo MenuButtonsNavEnabledField = Reflect.Field(typeof(NewMainMenu), "menuButtonsNavEnabled");
+    private static readonly MethodInfo SetStateMethod = Reflect.Method(typeof(NewMainMenu), "SetState");
+    private static readonly PropertyInfo SelectSaveSlotsIsShowingProp = Reflect.Property(typeof(SelectSaveSlots), "IsShowing");
+    private static readonly FieldInfo KeepFocusFirstActivationField = Reflect.Field(typeof(KeepFocus), "firstActivation");
+    private static readonly FieldInfo KeepFocusLastObjectField = Reflect.Field(typeof(KeepFocus), "lastFocusObject");
+
+    private static bool loggedActiveInGameplayScene;
+    private static bool loggedMainMenuFocusInGameplayScene;
+
+    internal static NewMainMenu GetMainMenu()
+    {
+        if (UIController.instance != null && MainMenuWidgetField != null)
+        {
+            NewMainMenu widget = MainMenuWidgetField.GetValue(UIController.instance) as NewMainMenu;
+            if (widget != null) return widget;
+        }
+        return UnityEngine.Object.FindObjectOfType<NewMainMenu>();
+    }
+
+    internal static void ResetForMainMenuEntry()
+    {
+        loggedActiveInGameplayScene = false;
+        loggedMainMenuFocusInGameplayScene = false;
+
+        try
+        {
+            NewMainMenu menu = GetMainMenu();
+            if (menu != null)
+            {
+                menu.StopAllCoroutines();
+
+                try
+                {
+                    SelectSaveSlots widget = SelectSaveSlotsWidgetField?.GetValue(menu) as SelectSaveSlots;
+                    if (widget != null)
+                    {
+                        widget.Clear();
+                    }
+                }
+                catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:ResetSaveSlots"); }
+
+                try { IsChoosingBackgroundField?.SetValue(menu, false); }
+                catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:ResetChoosingBg"); }
+
+                try { MenuButtonsNavEnabledField?.SetValue(menu, true); }
+                catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:ResetButtonsNav"); }
+
+                try
+                {
+                    KeepFocus[] keepFocuses = menu.GetComponentsInChildren<KeepFocus>(true);
+                    if (keepFocuses != null)
+                    {
+                        for (int i = 0; i < keepFocuses.Length; i++)
+                        {
+                            KeepFocus kf = keepFocuses[i];
+                            if (kf == null) continue;
+                            kf.enabled = true;
+                            KeepFocusFirstActivationField?.SetValue(kf, false);
+                            KeepFocusLastObjectField?.SetValue(kf, null);
+                        }
+                    }
+                }
+                catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:ResetKeepFocus"); }
+            }
+
+            EventSystem es = EventSystem.current;
+            if (es != null)
+            {
+                es.sendNavigationEvents = true;
+                es.SetSelectedGameObject(null);
+            }
+        }
+        catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:ResetForMainMenuEntry"); }
+    }
+
     internal static void CloseIfOpen()
     {
         try
         {
-            NewMainMenu menu = UnityEngine.Object.FindObjectOfType<NewMainMenu>();
-            if (menu == null || !menu.currentlyActive) return;
+            NewMainMenu menu = GetMainMenu();
+            if (menu == null || (!menu.currentlyActive && !menu.gameObject.activeSelf)) return;
 
             // La corrutina ShowSlotSaveWidget, al terminar, arrancaría OTRA partida con la ranura marcada: se detiene.
             menu.StopAllCoroutines();
 
-            BindingFlags any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
             try
             {
-                FieldInfo widgetField = typeof(NewMainMenu).GetField("selectSaveSlotsWidget", any);
-                SelectSaveSlots widget = widgetField != null ? widgetField.GetValue(menu) as SelectSaveSlots : null;
+                SelectSaveSlots widget = SelectSaveSlotsWidgetField?.GetValue(menu) as SelectSaveSlots;
                 if (widget != null)
                 {
                     // IsShowing tiene el setter privado: por reflexión (el acceso directo falla al compilar el método con JIT).
-                    PropertyInfo showing = typeof(SelectSaveSlots).GetProperty("IsShowing", any);
-                    if (showing != null) showing.SetValue(widget, false, null);
+                    SelectSaveSlotsIsShowingProp?.SetValue(widget, false, null);
                 }
             }
             catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:widget"); }
 
             try
             {
-                MethodInfo setState = typeof(NewMainMenu).GetMethod("SetState", any);
-                if (setState != null) setState.Invoke(menu, new object[] { Enum.ToObject(setState.GetParameters()[0].ParameterType, 0) }); // MenuState.OFF
+                if (SetStateMethod != null)
+                {
+                    ParameterInfo[] ps = SetStateMethod.GetParameters();
+                    if (ps.Length == 1)
+                    {
+                        SetStateMethod.Invoke(menu, new object[] { Enum.ToObject(ps[0].ParameterType, 0) }); // MenuState.OFF
+                    }
+                }
             }
             catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:state"); }
 
             if (Core.LevelManager != null) Core.LevelManager.ActivatePrecachedScene();
             if (UIController.instance != null) UIController.instance.HideMainMenu();
-            if (UnityEngine.EventSystems.EventSystem.current != null) UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
             if (Core.Audio != null && Core.Audio.Ambient != null) Core.Audio.Ambient.StopCurrent();
 
             if (Main.CoopLocal != null) Blasphemous.ModdingAPI.ModLog.Info("[CoopNetwork] Menú principal cerrado para entrar a la partida del anfitrión.", Main.CoopLocal);
         }
         catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser"); }
+    }
+
+    internal static void EnsureClosedInGameplay()
+    {
+        loggedActiveInGameplayScene = false;
+        loggedMainMenuFocusInGameplayScene = false;
+
+        try
+        {
+            NewMainMenu menu = GetMainMenu();
+            if (menu != null && (menu.currentlyActive || menu.gameObject.activeSelf))
+            {
+                if (Main.CoopLocal != null)
+                {
+                    Blasphemous.ModdingAPI.ModLog.Warn(
+                        $"[CoopMainMenuCloser] MainMenu seguía activo al cargar escena de juego (currentlyActive={menu.currentlyActive}, activeSelf={menu.gameObject.activeSelf}); cerrando.",
+                        Main.CoopLocal);
+                }
+                CloseIfOpen();
+            }
+
+            EventSystem es = EventSystem.current;
+            if (es != null && es.currentSelectedGameObject != null)
+            {
+                bool vanillaMenuOpen = UIController.instance != null && (UIController.instance.IsShowingMenu || UIController.instance.IsShowingInventory);
+                if (!vanillaMenuOpen && !CoopGameSetupPatches.IsAnyCoopModalOpen && !CoopPlayerPauseMenu.IsOpen)
+                {
+                    if (Main.CoopLocal != null)
+                    {
+                        Blasphemous.ModdingAPI.ModLog.Warn(
+                            $"[CoopMainMenuCloser] EventSystem mantenía foco residual al cargar partida: {GetHierarchyPath(es.currentSelectedGameObject.transform)}; limpiando.",
+                            Main.CoopLocal);
+                    }
+                    es.SetSelectedGameObject(null);
+                }
+            }
+        }
+        catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:EnsureClosedInGameplay"); }
+    }
+
+    internal static void GuardGameplayEventSystem()
+    {
+        try
+        {
+            if (Core.Logic == null || Core.Logic.IsMenuScene() || UIController.instance == null) return;
+
+            NewMainMenu menu = GetMainMenu();
+            if (menu != null && menu.gameObject.activeSelf)
+            {
+                if (!loggedActiveInGameplayScene)
+                {
+                    loggedActiveInGameplayScene = true;
+                    if (Main.CoopLocal != null)
+                    {
+                        Blasphemous.ModdingAPI.ModLog.Warn(
+                            $"[CoopMainMenuCloser] MainMenu detectado activo en gameplay (currentlyActive={menu.currentlyActive}, activeSelf={menu.gameObject.activeSelf}); cerrando.",
+                            Main.CoopLocal);
+                    }
+                }
+                CloseIfOpen();
+            }
+
+            EventSystem es = EventSystem.current;
+            if (es != null && es.currentSelectedGameObject != null && menu != null && es.currentSelectedGameObject.transform.IsChildOf(menu.transform))
+            {
+                if (!loggedMainMenuFocusInGameplayScene)
+                {
+                    loggedMainMenuFocusInGameplayScene = true;
+                    if (Main.CoopLocal != null)
+                    {
+                        Blasphemous.ModdingAPI.ModLog.Warn(
+                            $"[CoopMainMenuCloser] Foco en objeto de MainMenu durante gameplay: {GetHierarchyPath(es.currentSelectedGameObject.transform)} activeInHierarchy={es.currentSelectedGameObject.activeInHierarchy}; limpiando.",
+                            Main.CoopLocal);
+                    }
+                }
+                es.SetSelectedGameObject(null);
+            }
+        }
+        catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:GuardGameplayEventSystem"); }
+    }
+
+    private static string GetHierarchyPath(Transform t)
+    {
+        if (t == null) return "<null>";
+        System.Text.StringBuilder sb = new System.Text.StringBuilder(t.name);
+        Transform cur = t.parent;
+        while (cur != null)
+        {
+            sb.Insert(0, cur.name + "/");
+            cur = cur.parent;
+        }
+        return sb.ToString();
     }
 }
