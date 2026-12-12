@@ -140,13 +140,25 @@ internal static class GroundHurtBehaviour_OnStateEnter_Patch
 [HarmonyPatch(typeof(AirHurtBehaviour), "OnStateEnter")]
 internal static class AirHurtBehaviour_OnStateEnter_Patch
 {
-    private static void Prefix(Animator animator, ref Penitent ____penitent)
+    private static bool Prefix(Animator animator, ref Penitent ____penitent)
     {
         Penitent owner = PenitentOwnerCache.Of(animator);
         if (owner != null)
         {
             ____penitent = owner;
         }
+
+        try
+        {
+            Penitent target = ____penitent != null ? ____penitent : (Core.Logic != null ? Core.Logic.Penitent : null);
+            if (target != null && target.DamageArea != null && target.DamageArea.LastHit.AttackingEntity != null) return true;
+        }
+        catch (System.Exception e)
+        {
+            SwallowedExceptions.Report(e, "AirHurtBehaviour.guard");
+        }
+
+        return false;
     }
 }
 

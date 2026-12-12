@@ -247,6 +247,7 @@ internal static class CoopSaveManager
         }
         int slot = CurrentSlot;
         if (slot < 0) return;
+        if (loadedSlots.ContainsKey(slot)) return;
         LoadSlot(slot);
     }
 

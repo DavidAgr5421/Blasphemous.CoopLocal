@@ -66,7 +66,12 @@ internal static class Player2SkillManager
 
     internal static void Persist()
     {
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         CoopSaveManager.SaveCurrentSlot();
+        if (MultiPlayer.CoopNetworkManager.IsOnlineHost)
+        {
+            MultiPlayer.CoopNetworkManager.SendProgressionToConnectedClients();
+        }
     }
 
     // Llamado desde CoopLocal.OnPlayerSpawn cada vez que (re)spawnea P2, con el slot actual.

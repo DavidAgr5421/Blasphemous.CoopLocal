@@ -50,12 +50,14 @@ public class CoopClientWorldSync : MonoBehaviour
         public float LastStateTime; // unscaled time of the last WorldState entry for this slot
         public Vector2 RawPos; // newest host position for this slot, not delayed by the interpolator (room entry placement)
         public float RawPosTime = -1f; // unscaled time RawPos was received
+        public ushort RawPosSceneHash;
     }
 
     private readonly Dictionary<int, PlayerPuppet> puppets = new Dictionary<int, PlayerPuppet>();
 
-    /// <summary>Players are drawn this far behind the receive clock (host broadcasts at 30 Hz).</summary>
-    private const float PlayerInterpDelay = 0.1f;
+    /// <summary>Adaptive render delay behind the receive clock (host broadcasts at 30 Hz).</summary>
+    private static readonly AdaptiveInterpDelay playerInterpDelay = new AdaptiveInterpDelay(0.055f, 0.18f, 0.10f, 1f / 30f);
+    internal static float CurrentPlayerInterpDelay => playerInterpDelay.CurrentDelay;
     /// <summary>Drops WorldState packets that arrive out of order or duplicated (reset with the puppets).</summary>
     private readonly SequenceFilter worldSequence = new SequenceFilter();
 
@@ -92,6 +94,7 @@ public class CoopClientWorldSync : MonoBehaviour
             {
                 localPenitent.SpriteRenderer.enabled = false;
             }
+            Player2ProgressionSync.ReapplyClientProgressionIfPending(localPenitent);
         }
 
         if (Time.unscaledTime >= nextPrieRetry)
@@ -106,7 +109,7 @@ public class CoopClientWorldSync : MonoBehaviour
         CoopClientInteractPrompts.Tick();
 
         // Draw each puppet at the delayed render time, interpolated between the buffered host snapshots
-        double renderTime = Time.unscaledTime - PlayerInterpDelay;
+        double renderTime = Time.unscaledTime - playerInterpDelay.CurrentDelay;
         foreach (var puppet in puppets.Values)
         {
             if (puppet.Root != null)
@@ -173,6 +176,9 @@ public class CoopClientWorldSync : MonoBehaviour
 
         CameraTargetDebugToggle.Apply();
         double now = Time.unscaledTime;
+        ushort localSceneHash = EnemySyncRegistry.SceneHash16();
+        bool staleScene = state.SceneHash != 0 && localSceneHash != 0 && state.SceneHash != localSceneHash;
+        if (!staleScene) playerInterpDelay.Observe(now);
 
         for (int i = 0; i < state.Players.Length; i++)
         {
@@ -183,13 +189,17 @@ public class CoopClientWorldSync : MonoBehaviour
                 PlayerPuppet puppet = GetOrCreatePuppet(p.SlotIndex);
                 if (puppet == null || puppet.Root == null) continue;
 
-                // 1. Snapshot for the interpolator (drawn in Update). A teleport restarts its buffer inside Add.
-                puppet.Interp.Add(now, p.PosX, p.PosY, p.VelX, p.VelY);
+                // 1. Snapshot for the interpolator (drawn in Update). Skip coordinates from a different scene.
+                if (!staleScene)
+                {
+                    puppet.Interp.Add(now, p.PosX, p.PosY, p.VelX, p.VelY);
+                    puppet.LastStateTime = (float)now;
+                    puppet.RawPos = new Vector2(p.PosX, p.PosY);
+                    puppet.RawPosTime = (float)now;
+                    puppet.RawPosSceneHash = state.SceneHash;
+                }
 
                 puppet.IsDead = p.IsDead;
-                puppet.LastStateTime = (float)now;
-                puppet.RawPos = new Vector2(p.PosX, p.PosY);
-                puppet.RawPosTime = (float)now;
 
                 // 2. Orientación (Facing direction)
                 if (puppet.Renderer != null)
@@ -470,12 +480,20 @@ public class CoopClientWorldSync : MonoBehaviour
                 if (penitent.Stats.Life != null)
                 {
                     // Max first, so the displayed current value is clamped against the host's maximum, not the stale local one.
-                    if (p.MaxHp > 0f && Mathf.Abs(penitent.Stats.Life.MaxValue - p.MaxHp) > 0.5f) penitent.Stats.Life.MaxValue = p.MaxHp;
+                    if (p.MaxHp > 0f && Mathf.Abs(penitent.Stats.Life.Final - p.MaxHp) > 0.5f)
+                    {
+                        penitent.Stats.Life.SetPermanentBonus(0f);
+                        penitent.Stats.Life.MaxValue = p.MaxHp;
+                    }
                     penitent.Stats.Life.Current = p.CurrentHp;
                 }
                 if (penitent.Stats.Fervour != null)
                 {
-                    if (p.MaxFervour > 0f && Mathf.Abs(penitent.Stats.Fervour.MaxValue - p.MaxFervour) > 0.5f) penitent.Stats.Fervour.MaxValue = p.MaxFervour;
+                    if (p.MaxFervour > 0f && Mathf.Abs(penitent.Stats.Fervour.CurrentMax - p.MaxFervour) > 0.5f)
+                    {
+                        penitent.Stats.Fervour.SetPermanentBonus(0f);
+                        penitent.Stats.Fervour.MaxValue = p.MaxFervour;
+                    }
                     penitent.Stats.Fervour.Current = p.CurrentFervour;
                 }
                 if (penitent.Stats.Flask != null)
@@ -504,6 +522,7 @@ public class CoopClientWorldSync : MonoBehaviour
         puppets.Clear();
         puppetAnimatorIds.Clear();
         worldSequence.Reset();
+        playerInterpDelay.Reset();
         ClientRemoteHud.DestroyAll();
         ClientVitals.Clear();
         RestoreLocalPenitentVisibility();

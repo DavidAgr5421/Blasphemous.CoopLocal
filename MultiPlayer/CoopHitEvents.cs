@@ -195,10 +195,13 @@ internal static class CoopHitEvents
             return;
         }
 
-        // This PC's own Penitent: client-side movement already plays its vanilla hurt (blink included), so no HitEvent visual here.
+        // This PC's own Penitent: PlayLocalHurt only triggers the Hurt animation; run the vanilla white blink here.
         if (CoopHealthBars.IsLocalSlot(slot))
         {
-            CoopNetDiag.OnHitApplied();
+            Penitent local = Core.Logic != null ? Core.Logic.Penitent : null;
+            bool localFlashed = local != null && FlashTarget(local.gameObject, local.SpriteRenderer);
+            if (localFlashed) CoopNetDiag.OnHitApplied();
+            else CoopNetDiag.OnHitNoFlashTarget();
             return;
         }
 
@@ -227,12 +230,16 @@ internal static class CoopHitEvents
         if (target == null) return false;
         try
         {
+            SpriteRenderer body = single != null ? single : target.GetComponentInChildren<SpriteRenderer>();
             MasterShaderEffects fx = target.GetComponentInChildren<MasterShaderEffects>();
             if (fx == null)
             {
-                SpriteRenderer body = single != null ? single : target.GetComponentInChildren<SpriteRenderer>();
                 if (body == null) return false;
                 fx = body.gameObject.AddComponent<MasterShaderEffects>();
+            }
+            if (EntityRendererField != null && body != null && EntityRendererField.GetValue(fx) as SpriteRenderer == null)
+            {
+                EntityRendererField.SetValue(fx, body);
             }
             return TryEnsureDamageMaterial(fx) && TryBlink(fx);
         }

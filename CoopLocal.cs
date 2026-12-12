@@ -1054,13 +1054,14 @@ public class CoopLocal : BlasMod
 
         // Primer ingreso online: copiar la progresion del anfitrion ANTES de EnsureSynced (aplica el baseline) y de las
         // recargas de Player2SkillManager/Player2InventoryManager (releen del disco; por eso se guarda dentro de CopyFromHost).
-        // Consumido una sola vez por union (ver HandleHandshakeRequest); un respawn posterior no lo vuelve a copiar.
+        // Solo se consume si CopyFromHost tuvo exito; un respawn posterior no lo vuelve a copiar.
         bool freshCopied = false;
         int freshSaveSlot = -1;
-        if (Player2ProgressionSync.TakePendingFreshJoin(slotIndex) && CoopSettings.CopyHostProgressionOnJoin)
+        if (Player2ProgressionSync.HasPendingFreshJoin(slotIndex) && CoopSettings.CopyHostProgressionOnJoin)
         {
-            freshSaveSlot = PersistentManager.GetAutomaticSlot();
+            freshSaveSlot = CoopSaveManager.CurrentSlot >= 0 ? CoopSaveManager.CurrentSlot : PersistentManager.GetAutomaticSlot();
             freshCopied = Player2ProgressionSync.CopyFromHost(slotIndex, p1, freshSaveSlot);
+            if (freshCopied) Player2ProgressionSync.TakePendingFreshJoin(slotIndex);
         }
 
         Player2StatsSync.EnsureSynced(p1, guest, slotIndex);
@@ -1097,6 +1098,11 @@ public class CoopLocal : BlasMod
 
 
         MudAreaEffect_OnExitAreaEffect_Patch.RememberBaseline(guest);
+
+        if (MultiPlayer.CoopNetworkManager.IsOnlineHost && CoopGameConfig.Slots[slotIndex].Device == CoopDeviceType.RemoteSteam)
+        {
+            MultiPlayer.CoopNetworkManager.SendProgressionForSlot(slotIndex);
+        }
 
 
 

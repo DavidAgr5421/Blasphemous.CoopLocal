@@ -179,7 +179,7 @@ public class CoopNetworkManager : MonoBehaviour
         else if (IsOnlineClient)
         {
             // Timeout de host: sin ningún Pong/WorldState/SceneChange durante 8s
-            if (lastClientReceivedTime > 0f && Time.time - lastClientReceivedTime > 8f)
+            if (lastClientReceivedTime > 0f && Time.unscaledTime - lastClientReceivedTime > 8f)
             {
                 if (Main.CoopLocal != null)
                 {
@@ -197,9 +197,9 @@ public class CoopNetworkManager : MonoBehaviour
             // Before the handshake (players still on the customization screen) the host has no slot for this PC yet.
             if (HandshakeAccepted) StreamLocalClientInput();
 
-            if (Time.time >= nextClientPingTime)
+            if (Time.unscaledTime >= nextClientPingTime)
             {
-                nextClientPingTime = Time.time + 2.0f;
+                nextClientPingTime = Time.unscaledTime + 2.0f;
                 SendPingToHost();
             }
         }
@@ -291,27 +291,27 @@ public class CoopNetworkManager : MonoBehaviour
                     break;
 
                 case CoopPacketType.EnemySpawnDynamic:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncDynamic.ApplySpawn(EnemyDynamicCodec.Deserialize(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncDynamic.ApplySpawn(EnemyDynamicCodec.Deserialize(data)); }
                     break;
 
                 case CoopPacketType.EnemyBossParts:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncBossParts.Apply(BossPartsCodec.Deserialize(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncBossParts.Apply(BossPartsCodec.Deserialize(data)); }
                     break;
 
                 case CoopPacketType.AttackSpawn:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncAttacks.ApplySpawn(AttackMirrorCodec.DeserializeSpawn(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncAttacks.ApplySpawn(AttackMirrorCodec.DeserializeSpawn(data)); }
                     break;
 
                 case CoopPacketType.AttackUpdate:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncAttacks.ApplyUpdate(AttackMirrorCodec.DeserializeUpdate(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncAttacks.ApplyUpdate(AttackMirrorCodec.DeserializeUpdate(data)); }
                     break;
 
                 case CoopPacketType.AttackDespawn:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncAttacks.ApplyDespawn(AttackMirrorCodec.DeserializeDespawn(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncAttacks.ApplyDespawn(AttackMirrorCodec.DeserializeDespawn(data)); }
                     break;
 
                 case CoopPacketType.AttackSound:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncAttacksAudio.Apply(AttackSoundCodec.Deserialize(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncAttacksAudio.Apply(AttackSoundCodec.Deserialize(data)); }
                     break;
 
                 case CoopPacketType.SceneReady:
@@ -319,31 +319,31 @@ public class CoopNetworkManager : MonoBehaviour
                     break;
 
                 case CoopPacketType.FlagChange:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncWorld.ApplyFlagChange(CoopNetworkProtocol.DeserializeFlagChange(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncWorld.ApplyFlagChange(CoopNetworkProtocol.DeserializeFlagChange(data)); }
                     break;
 
                 case CoopPacketType.GateState:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncWorld.ApplyGateState(CoopNetworkProtocol.DeserializeGateState(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncWorld.ApplyGateState(CoopNetworkProtocol.DeserializeGateState(data)); }
                     break;
 
                 case CoopPacketType.BossEvent:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; EnemySyncWorld.ApplyBossEvent(CoopNetworkProtocol.DeserializeBossEvent(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; EnemySyncWorld.ApplyBossEvent(CoopNetworkProtocol.DeserializeBossEvent(data)); }
                     break;
 
                 case CoopPacketType.SlotInfo:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopOnlineSync.ApplySlotInfo(data); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; CoopOnlineSync.ApplySlotInfo(data); }
                     break;
 
                 case CoopPacketType.SceneState:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopSceneStateSync.Receive(data); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; CoopSceneStateSync.Receive(data); }
                     break;
 
                 case CoopPacketType.PrieDieuState:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopOnlineSync.ReceivePrieDieus(data); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; CoopOnlineSync.ReceivePrieDieus(data); }
                     break;
 
                 case CoopPacketType.PrieDieuAnim:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopClientPrieKneel.Receive(data); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; CoopClientPrieKneel.Receive(data); }
                     break;
 
                 case CoopPacketType.PlayerCosmetics:
@@ -356,14 +356,14 @@ public class CoopNetworkManager : MonoBehaviour
                     break;
 
                 case CoopPacketType.Pong:
-                    lastClientReceivedTime = Time.time;
+                    lastClientReceivedTime = Time.unscaledTime;
                     CoopNetDiag.OnPong();
                     break;
 
                 case CoopPacketType.RttPing:
                     if (IsOnlineClient)
                     {
-                        lastClientReceivedTime = Time.time;
+                        lastClientReceivedTime = Time.unscaledTime;
                         byte[] pong = CoopRttCodec.PongFor(data);
                         if (pong != null) SendPacket(sender, pong, CHANNEL_RELIABLE, EP2PSend.k_EP2PSendUnreliableNoDelay);
                     }
@@ -374,13 +374,13 @@ public class CoopNetworkManager : MonoBehaviour
                     break;
 
                 case CoopPacketType.SessionRoster:
-                    if (IsOnlineClient) { lastClientReceivedTime = Time.time; CoopSessionRosterState.Set(CoopRosterCodec.Deserialize(data)); }
+                    if (IsOnlineClient) { lastClientReceivedTime = Time.unscaledTime; CoopSessionRosterState.Set(CoopRosterCodec.Deserialize(data)); }
                     break;
 
                 case CoopPacketType.HitEvent:
                     if (IsOnlineClient && HitEventCodec.TryDeserialize(data, out HitEventData hitEvent))
                     {
-                        lastClientReceivedTime = Time.time;
+                        lastClientReceivedTime = Time.unscaledTime;
                         CoopHitEvents.Apply(hitEvent);
                         // This PC's own Penitent (client-side movement): the vanilla hurt animation, nothing else.
                         if (hitEvent.Kind == HitEventKind.Player && CoopClientMovement.IsClientOwned((int)hitEvent.Id))
@@ -395,8 +395,24 @@ public class CoopNetworkManager : MonoBehaviour
                 case CoopPacketType.ClientCorrection:
                     if (IsOnlineClient && ClientMovementCodec.TryDeserialize(data, out ClientCorrectionData correction))
                     {
-                        lastClientReceivedTime = Time.time;
+                        lastClientReceivedTime = Time.unscaledTime;
                         CoopClientMovement.ClientReceiveCorrection(correction);
+                    }
+                    break;
+
+                case CoopPacketType.ProgressionSync:
+                    if (IsOnlineClient && ProgressionSyncCodec.TryDeserialize(data, out ProgressionSyncData prog))
+                    {
+                        lastClientReceivedTime = Time.unscaledTime;
+                        Player2ProgressionSync.ReceiveClientProgression(prog);
+                    }
+                    break;
+
+                case CoopPacketType.PlayerVfx:
+                    if (IsOnlineClient && PlayerVfxCodec.TryDeserialize(data, out PlayerVfxEventData vfx))
+                    {
+                        lastClientReceivedTime = Time.unscaledTime;
+                        CoopPlayerVfxEvents.Apply(vfx);
                     }
                     break;
 
@@ -427,25 +443,25 @@ public class CoopNetworkManager : MonoBehaviour
 
     private void HandleEnemyState(CSteamID sender, byte[] data)
     {
-        lastClientReceivedTime = Time.time;
+        lastClientReceivedTime = Time.unscaledTime;
         EnemySyncClient.ApplyState(CoopNetworkProtocol.DeserializeEnemyState(data));
     }
 
     private void HandleEnemyEvent(CSteamID sender, byte[] data)
     {
-        lastClientReceivedTime = Time.time;
+        lastClientReceivedTime = Time.unscaledTime;
         EnemySyncClient.ApplyEvent(CoopNetworkProtocol.DeserializeEnemyEvent(data));
     }
 
     private void HandleEnemyFullSync(CSteamID sender, byte[] data)
     {
-        lastClientReceivedTime = Time.time;
+        lastClientReceivedTime = Time.unscaledTime;
         EnemySyncClient.ApplyFullSync(CoopNetworkProtocol.DeserializeEnemyFullSync(data));
     }
 
     private void HandleEnemySpawnClone(CSteamID sender, byte[] data)
     {
-        lastClientReceivedTime = Time.time;
+        lastClientReceivedTime = Time.unscaledTime;
         EnemySyncClient.ApplySpawnClones(EnemyCloneCodec.Deserialize(data));
     }
 
@@ -560,7 +576,7 @@ public class CoopNetworkManager : MonoBehaviour
         // 3. Asignar y configurar cada puesto con los datos de su jugador
         if (!reconnect) session = new RemoteClientSession { SteamId = sender, PcIndex = nextPcIndex++ };
         session.Slots = slots;
-        session.LastPacketTime = Time.time;
+        session.LastPacketTime = Time.unscaledTime;
 
         // Client-side movement: honoured only when both ends enabled it, and only for the client's main player (first slot).
         bool honourClientMove = req.ClientSideMovement && CoopSettings.ClientSideMovement;
@@ -586,7 +602,7 @@ public class CoopNetworkManager : MonoBehaviour
             if (!reconnect) Player2ProgressionSync.MarkPendingFreshJoin(slot);
 
             slotClients[slot] = session;
-            slotInputs[slot] = new RemoteSlotInput { LastPacketTime = Time.time };
+            slotInputs[slot] = new RemoteSlotInput { LastPacketTime = Time.unscaledTime };
             if (slot > maxSlot) maxSlot = slot;
         }
         connectedClients[sender.m_SteamID] = session;
@@ -628,6 +644,7 @@ public class CoopNetworkManager : MonoBehaviour
         CoopOnlineSync.SendSlotInfoToAll();
         CoopOnlineSync.SendPrieDieusTo(sender);
         CoopSceneStateSync.SendFullTo(sender);
+        if (hostInGame && slots.Count > 0) SendProgressionTo(sender, slots[0]);
         OnSessionPlayersChanged();
 
         if (Main.CoopLocal != null)
@@ -657,7 +674,7 @@ public class CoopNetworkManager : MonoBehaviour
         int slot = c.Slot;
         // A client may only change the slots it controls
         if (slot < 1 || slot > 3 || !session.Slots.Contains(slot)) return;
-        session.LastPacketTime = Time.time;
+        session.LastPacketTime = Time.unscaledTime;
 
         // An invalid skin keeps the current one
         ApplyGuestCosmetics(session, slot, c.Name, c.ColorIndex, c.SkinId, CoopGameConfig.Slots[slot].SkinId);
@@ -733,7 +750,7 @@ public class CoopNetworkManager : MonoBehaviour
         int[] slots = new int[acc.AssignedSlots.Length];
         for (int i = 0; i < slots.Length; i++) slots[i] = acc.AssignedSlots[i];
         LocalAssignedSlots = slots.Length > 0 ? slots : new int[] { 1 };
-        lastClientReceivedTime = Time.time;
+        lastClientReceivedTime = Time.unscaledTime;
         HandshakeAccepted = true;
         CoopClientMovement.OnClientHandshakeAccepted(acc.ClientSideMovement && CoopSettings.ClientSideMovement);
 
@@ -831,7 +848,7 @@ public class CoopNetworkManager : MonoBehaviour
         List<ulong> toRemove = null;
         foreach (var kvp in connectedClients)
         {
-            if (Time.time - kvp.Value.LastPacketTime > 6.0f) // 6 segundos sin paquetes
+            if (Time.unscaledTime - kvp.Value.LastPacketTime > 6.0f) // 6 segundos sin paquetes
             {
                 if (toRemove == null) toRemove = new List<ulong>();
                 toRemove.Add(kvp.Key);
@@ -872,6 +889,15 @@ public class CoopNetworkManager : MonoBehaviour
     }
 
     private float nextDashDiagLog; // [DashDiag] throttle (solo logs)
+    private readonly InputSendGate[] localInputGates =
+    {
+        new InputSendGate(),
+        new InputSendGate(),
+        new InputSendGate(),
+        new InputSendGate()
+    };
+
+    private static bool KeyHeld(KeyCode key) => key != KeyCode.None && Input.GetKey(key);
 
     /// <summary>Lee el dispositivo de UN jugador local y envía su input al anfitrión para su puesto.</summary>
     private void SendLocalInput(int slot, OnlineLocalDevice device)
@@ -894,21 +920,22 @@ public class CoopNetworkManager : MonoBehaviour
 
         if (useKeyboard)
         {
-            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) { buttons |= CoopButtonFlags.Left; ax -= 1f; }
-            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) { buttons |= CoopButtonFlags.Right; ax += 1f; }
-            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) { buttons |= CoopButtonFlags.Up; ay += 1f; }
-            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) { buttons |= CoopButtonFlags.Down; ay -= 1f; }
+            PlayerControlBindings kb = CoopControlsConfig.GetBindings(0);
+            if (KeyHeld(kb.KeyLeft) || Input.GetKey(KeyCode.LeftArrow)) { buttons |= CoopButtonFlags.Left; ax -= 1f; }
+            if (KeyHeld(kb.KeyRight) || Input.GetKey(KeyCode.RightArrow)) { buttons |= CoopButtonFlags.Right; ax += 1f; }
+            if (KeyHeld(kb.KeyUp) || Input.GetKey(KeyCode.UpArrow)) { buttons |= CoopButtonFlags.Up; ay += 1f; }
+            if (KeyHeld(kb.KeyDown) || Input.GetKey(KeyCode.DownArrow)) { buttons |= CoopButtonFlags.Down; ay -= 1f; }
 
-            if (Input.GetKey(KeyCode.Space)) buttons |= CoopButtonFlags.Jump;
-            if (Input.GetKey(KeyCode.K)) buttons |= CoopButtonFlags.Attack;
-            if (Input.GetKey(KeyCode.LeftShift)) buttons |= CoopButtonFlags.Dash;
-            if (Input.GetKey(KeyCode.J)) buttons |= CoopButtonFlags.Parry;
-            if (Input.GetKey(KeyCode.R)) buttons |= CoopButtonFlags.Heal;
-            if (Input.GetKey(KeyCode.E)) buttons |= CoopButtonFlags.Interact;
-            if (Input.GetKey(KeyCode.Q)) buttons |= CoopButtonFlags.Prayer;
-            if (Input.GetKey(KeyCode.Escape)) buttons |= CoopButtonFlags.Pause;
-            if (Input.GetKey(KeyCode.I) || Input.GetKey(KeyCode.Tab)) buttons |= CoopButtonFlags.Menu;
-            if (Input.GetKey(CoopControlsConfig.GetBindings(0).KeyRange)) buttons |= CoopButtonFlags.Range;
+            if (KeyHeld(kb.KeyJump)) buttons |= CoopButtonFlags.Jump;
+            if (KeyHeld(kb.KeyAttack)) buttons |= CoopButtonFlags.Attack;
+            if (KeyHeld(kb.KeyDash)) buttons |= CoopButtonFlags.Dash;
+            if (KeyHeld(kb.KeyParry)) buttons |= CoopButtonFlags.Parry;
+            if (KeyHeld(kb.KeyHeal)) buttons |= CoopButtonFlags.Heal;
+            if (KeyHeld(kb.KeyInteract)) buttons |= CoopButtonFlags.Interact;
+            if (KeyHeld(kb.KeyPrayer)) buttons |= CoopButtonFlags.Prayer;
+            if (KeyHeld(kb.KeyPause)) buttons |= CoopButtonFlags.Pause;
+            if (KeyHeld(kb.KeyMenu) || Input.GetKey(KeyCode.Tab)) buttons |= CoopButtonFlags.Menu;
+            if (KeyHeld(kb.KeyRange)) buttons |= CoopButtonFlags.Range;
         }
 
         if (pad != null)
@@ -918,19 +945,25 @@ public class CoopNetworkManager : MonoBehaviour
             if (Mathf.Abs(padX) > 0.3f) { ax = padX; if (padX > 0) buttons |= CoopButtonFlags.Right; else buttons |= CoopButtonFlags.Left; }
             if (Mathf.Abs(padY) > 0.3f) { ay = padY; if (padY > 0) buttons |= CoopButtonFlags.Up; else buttons |= CoopButtonFlags.Down; }
 
-            if (Player2Pad.GetJumpHeld(pad)) buttons |= CoopButtonFlags.Jump;
-            if (Player2Pad.GetAttackHeld(pad)) buttons |= CoopButtonFlags.Attack;
-            if (Player2Pad.GetDashHeld(pad)) buttons |= CoopButtonFlags.Dash;
-            if (Player2Pad.GetParryDown(pad)) buttons |= CoopButtonFlags.Parry;
-            if (Player2Pad.GetHealDown(pad)) buttons |= CoopButtonFlags.Heal;
-            if (Player2Pad.GetInteractDown(pad)) buttons |= CoopButtonFlags.Interact;
-            if (Player2Pad.GetStartDown(pad)) buttons |= CoopButtonFlags.Pause;
-            if (Player2Pad.GetMenuDown(pad)) buttons |= CoopButtonFlags.Menu;
+            if (Player2Pad.GetJumpHeld(pad, 0)) buttons |= CoopButtonFlags.Jump;
+            if (Player2Pad.GetAttackHeld(pad, 0)) buttons |= CoopButtonFlags.Attack;
+            if (Player2Pad.GetDashHeld(pad, 0)) buttons |= CoopButtonFlags.Dash;
+            if (Player2Pad.GetParryHeld(pad, 0)) buttons |= CoopButtonFlags.Parry;
+            if (Player2Pad.GetHealHeld(pad, 0)) buttons |= CoopButtonFlags.Heal;
+            if (Player2Pad.GetInteractHeld(pad, 0)) buttons |= CoopButtonFlags.Interact;
+            if (Player2Pad.GetPrayerActivateHeld(pad, 0)) buttons |= CoopButtonFlags.Prayer;
+            if (Player2Pad.GetStartHeld(pad)) buttons |= CoopButtonFlags.Pause;
+            if (Player2Pad.GetMenuHeld(pad, 0)) buttons |= CoopButtonFlags.Menu;
             if (Player2Pad.GetRangeHeld(pad, 0)) buttons |= CoopButtonFlags.Range;
         }
 
         // Con un menú propio abierto (el juego ya no se pausa en online) su personaje no debe moverse en el anfitrión
         if (Player2MenuView.IsShowingAnyMenu || CoopPlayerPauseMenu.IsOpen) { buttons = CoopButtonFlags.None; ax = 0f; ay = 0f; }
+
+        if (slot >= 0 && slot < localInputGates.Length && !localInputGates[slot].ShouldSend(Time.unscaledTime, (ushort)buttons))
+        {
+            return;
+        }
 
         // [DashDiag] throttled 0.5s: input de dash/abajo que sale hacia el anfitrión (solo logs)
         if ((buttons & (CoopButtonFlags.Dash | CoopButtonFlags.Down)) != 0 && Time.unscaledTime >= nextDashDiagLog)
@@ -993,8 +1026,37 @@ public class CoopNetworkManager : MonoBehaviour
             si.CurrentButtons = input.Buttons;
             si.AxisX = input.AxisX / 1000f;
             si.AxisY = input.AxisY / 1000f;
-            si.LastPacketTime = Time.time;
-            session.LastPacketTime = Time.time;
+            si.LastPacketTime = Time.unscaledTime;
+            session.LastPacketTime = Time.unscaledTime;
+        }
+    }
+
+    /// <summary>Host -> client (reliable): sends the authoritative progression snapshot for <paramref name="slot"/>.</summary>
+    internal static void SendProgressionTo(CSteamID clientId, int slot)
+    {
+        if (!IsOnlineHost || clientId == CSteamID.Nil || slot <= 0 || slot >= 4) return;
+        Gameplay.GameControllers.Penitent.Penitent p1 = Core.Logic != null ? Core.Logic.Penitent : null;
+        if (p1 == null) return;
+        ProgressionSyncData data = Player2ProgressionSync.BuildForSlot(slot, p1);
+        SendPacket(clientId, ProgressionSyncCodec.Serialize(data), CHANNEL_RELIABLE, EP2PSend.k_EP2PSendReliable);
+    }
+
+    /// <summary>Host: pushes <paramref name="slot"/>'s current progression to the connected Steam client owning that slot.</summary>
+    internal static void SendProgressionForSlot(int slot)
+    {
+        if (!IsOnlineHost || slot <= 0 || slot >= slotClients.Length) return;
+        RemoteClientSession session = slotClients[slot];
+        if (session == null || session.Slots.Count == 0 || session.Slots[0] != slot) return;
+        SendProgressionTo(session.SteamId, slot);
+    }
+
+    /// <summary>Host: pushes updated progression to every connected remote client's main slot.</summary>
+    internal static void SendProgressionToConnectedClients()
+    {
+        if (!IsOnlineHost || connectedClients.Count == 0) return;
+        foreach (RemoteClientSession session in connectedClients.Values)
+        {
+            if (session != null && session.Slots.Count > 0) SendProgressionTo(session.SteamId, session.Slots[0]);
         }
     }
 
@@ -1005,7 +1067,7 @@ public class CoopNetworkManager : MonoBehaviour
         if (!ClientMovementCodec.TryDeserialize(data, out ClientOwnStateData state)) return;
         int slot = state.Slot;
         if (slot < 1 || slot > 3 || session.ClientMoveSlot != slot || !session.Slots.Contains(slot)) return;
-        session.LastPacketTime = Time.time;
+        session.LastPacketTime = Time.unscaledTime;
         CoopNetDiag.OnOwnState(slot);
         CoopClientMovement.HostReceive(slot, state);
     }
@@ -1037,7 +1099,7 @@ public class CoopNetworkManager : MonoBehaviour
 
             // El cliente transmite siempre (60 Hz): si no llega nada en 0.5 s el ultimo estado esta obsoleto y un boton
             // "mantenido" (p. ej. Arriba) se quedaria pulsado para siempre. Se libera todo.
-            if (Time.time - si.LastPacketTime > StaleInputSeconds)
+            if (Time.unscaledTime - si.LastPacketTime > StaleInputSeconds)
             {
                 si.CurrentButtons = CoopButtonFlags.None;
                 si.AxisX = 0f;
@@ -1148,7 +1210,7 @@ public class CoopNetworkManager : MonoBehaviour
 
     private void HandleSceneChange(CSteamID sender, byte[] data)
     {
-        lastClientReceivedTime = Time.time;
+        lastClientReceivedTime = Time.unscaledTime;
         string sceneName = CoopNetworkProtocol.DeserializeSceneChange(data);
         string current = Core.LevelManager?.currentLevel?.LevelName ?? "";
         if (!string.IsNullOrEmpty(sceneName) && current != sceneName)
@@ -1197,10 +1259,21 @@ public class CoopNetworkManager : MonoBehaviour
         return velocity;
     }
 
+    private readonly List<PlayerStateSync> activeWorldPlayers = new List<PlayerStateSync>(CoopPlayerRegistry.MaxPlayers);
+    private readonly PlayerStateSync[][] reusableWorldArrays =
+    {
+        new PlayerStateSync[0],
+        new PlayerStateSync[1],
+        new PlayerStateSync[2],
+        new PlayerStateSync[3],
+        new PlayerStateSync[4]
+    };
+    private readonly WorldStateData reusableWorldState = new WorldStateData();
+
     private void BroadcastWorldState()
     {
         float now = Time.unscaledTime;
-        List<PlayerStateSync> activeList = new List<PlayerStateSync>();
+        activeWorldPlayers.Clear();
         for (int i = 0; i < CoopPlayerRegistry.MaxPlayers; i++)
         {
             var slot = CoopPlayerRegistry.GetSlot(i);
@@ -1241,18 +1314,18 @@ public class CoopNetworkManager : MonoBehaviour
                 sync.AnimBools = repBools;
                 sync.FacingRight = repFacing;
             }
-            activeList.Add(sync);
+            activeWorldPlayers.Add(sync);
         }
 
-        if (activeList.Count == 0) return;
+        if (activeWorldPlayers.Count == 0) return;
 
-        WorldStateData state = new WorldStateData
-        {
-            Sequence = ++hostWorldSequence,
-            Players = activeList.ToArray()
-        };
+        PlayerStateSync[] players = reusableWorldArrays[activeWorldPlayers.Count];
+        activeWorldPlayers.CopyTo(players);
+        reusableWorldState.Sequence = ++hostWorldSequence;
+        reusableWorldState.SceneHash = EnemySyncRegistry.SceneHash16();
+        reusableWorldState.Players = players;
 
-        byte[] packet = CoopNetworkProtocol.SerializeWorldState(state);
+        byte[] packet = CoopNetworkProtocol.SerializeWorldState(reusableWorldState);
         foreach (var client in connectedClients.Values)
         {
             SendPacket(client.SteamId, packet, CHANNEL_STATE, EP2PSend.k_EP2PSendUnreliableNoDelay);
@@ -1261,7 +1334,7 @@ public class CoopNetworkManager : MonoBehaviour
 
     private void HandleWorldState(CSteamID sender, byte[] data)
     {
-        lastClientReceivedTime = Time.time;
+        lastClientReceivedTime = Time.unscaledTime;
         WorldStateData state = CoopNetworkProtocol.DeserializeWorldState(data);
         CoopNetDiag.OnWorldState(state.Sequence);
         CoopClientWorldSync.Instance.ApplyWorldState(state);
@@ -1330,7 +1403,7 @@ public class CoopNetworkManager : MonoBehaviour
     {
         if (!connectedClients.TryGetValue(sender.m_SteamID, out RemoteClientSession session)) return;
         if (!CoopRttCodec.TryDeserialize(data, out uint seq, out uint sentMs)) return;
-        session.LastPacketTime = Time.time;
+        session.LastPacketTime = Time.unscaledTime;
         // Only a pong answering a pending probe (same sequence and send time) is measured; unknown or duplicated pongs are ignored.
         if (!CoopRttCodec.TryMatchProbe(session.PendingRttProbes, seq, sentMs)) return;
         int rtt = CoopRttCodec.RoundTripMs(sentMs, NowMs());
@@ -1428,6 +1501,7 @@ public class CoopNetworkManager : MonoBehaviour
     public static void ResetSessionState()
     {
         EnemySyncAttacksAudio.ResetAll();
+        CoopPlayerVfxEvents.Reset();
         if (IsOnlineHost)
         {
             // Copia previa: DespawnGuestPlayerDynamically/HandleClientDisconnect no deben mutar la colección iterada
@@ -1476,9 +1550,11 @@ public class CoopNetworkManager : MonoBehaviour
             LocalAssignedSlots = new int[] { 1 };
             OnlineLocalPlayers.Clear();
             CoopClientMovement.ResetAll();
+            Player2ProgressionSync.ResetClientState();
             if (_instance != null)
             {
                 _instance.localInputSequence = 0;
+                for (int g = 0; g < _instance.localInputGates.Length; g++) _instance.localInputGates[g].Reset();
             }
         }
 

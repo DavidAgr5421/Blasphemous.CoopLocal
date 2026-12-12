@@ -292,7 +292,9 @@ internal static class CoopNetDiag
         }
 
         line.Append(" underrun/s=").Append((playerUnderruns * inv).ToString("F2"));
-        line.Append(" delay p=").Append(PlayerInterpDelayMs).Append(" e=").Append(EnemyInterpDelayMs)
+        float pDelayMs = host ? PlayerInterpDelayMs : CoopClientWorldSync.CurrentPlayerInterpDelay * 1000f;
+        float eDelayMs = host ? EnemyInterpDelayMs : EnemySyncClient.CurrentEnemyInterpDelay * 1000f;
+        line.Append(" delay p=").Append(pDelayMs.ToString("F0")).Append(" e=").Append(eDelayMs.ToString("F0"))
             .Append(" move=").Append(HostInterpDelayMs);
 
         if (host)

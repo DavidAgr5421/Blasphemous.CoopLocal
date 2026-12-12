@@ -149,3 +149,72 @@ public sealed class SnapshotInterpolator
         return dx * dx + dy * dy;
     }
 }
+
+/// <summary>
+/// Pure (Unity-free) adaptive interpolation delay driven by packet inter-arrival interval and jitter.
+/// Rises quickly when jitter increases (preventing underruns) and settles slowly back toward <c>minDelay</c> on steady LAN.
+/// </summary>
+public sealed class AdaptiveInterpDelay
+{
+    private readonly float _minDelay;
+    private readonly float _maxDelay;
+    private readonly float _initialDelay;
+    private readonly float _expectedInterval;
+
+    private float _currentDelay;
+    private float _avgInterval;
+    private float _jitter;
+    private double _lastTime;
+    private bool _hasLast;
+
+    public AdaptiveInterpDelay(float minDelay, float maxDelay, float initialDelay, float expectedInterval)
+    {
+        _minDelay = minDelay;
+        _maxDelay = maxDelay < minDelay ? minDelay : maxDelay;
+        _initialDelay = Clamp(initialDelay, _minDelay, _maxDelay);
+        _expectedInterval = expectedInterval > 0f ? expectedInterval : 1f / 30f;
+        Reset();
+    }
+
+    public float CurrentDelay => _currentDelay;
+    public float CurrentDelayMs => _currentDelay * 1000f;
+
+    public void Observe(double now)
+    {
+        if (!_hasLast)
+        {
+            _hasLast = true;
+            _lastTime = now;
+            return;
+        }
+
+        double dt = now - _lastTime;
+        _lastTime = now;
+        if (dt <= 0.0 || dt > 0.5) return;
+
+        float fdt = (float)dt;
+        _avgInterval += 0.1f * (fdt - _avgInterval);
+        float diff = Math.Abs(fdt - _avgInterval);
+        _jitter += 0.15f * (diff - _jitter);
+
+        float target = Clamp(_avgInterval + 2.5f * _jitter, _minDelay, _maxDelay);
+        float slew = target > _currentDelay ? 0.25f : 0.04f;
+        _currentDelay = Clamp(_currentDelay + slew * (target - _currentDelay), _minDelay, _maxDelay);
+    }
+
+    public void Reset()
+    {
+        _currentDelay = _initialDelay;
+        _avgInterval = _expectedInterval;
+        _jitter = 0f;
+        _lastTime = 0.0;
+        _hasLast = false;
+    }
+
+    private static float Clamp(float v, float min, float max)
+    {
+        if (v < min) return min;
+        if (v > max) return max;
+        return v;
+    }
+}

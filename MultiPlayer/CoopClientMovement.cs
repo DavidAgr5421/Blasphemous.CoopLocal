@@ -82,6 +82,8 @@ internal class CoopClientMovement : MonoBehaviour
         hostSaysDead = false;
         for (int i = 0; i < hostStates.Length; i++)
         {
+            if (hostStates[i] != null && hostStates[i].GravityZeroed)
+                SetHostGravitySuppressed(hostStates[i], CoopPlayerRegistry.GetPenitent(i), false);
             hostStates[i] = null;
             CoopNetworkManager.SetGuestMovementSuppressed(i, false);
         }
@@ -211,6 +213,7 @@ internal class CoopClientMovement : MonoBehaviour
         if (!IsClientOwned(d.Slot)) return;
         if (d.Reason == ClientCorrectionReason.Teleport || d.Reason == ClientCorrectionReason.LevelChange || d.Reason == ClientCorrectionReason.Dead)
             ReleaseLocalFall();
+        if (!ClientCorrectionReason.ShouldReplace(pendingCorrection, pending.Reason, d.Reason)) return;
         pending = d;
         pendingCorrection = true;
     }
@@ -294,6 +297,7 @@ internal class CoopClientMovement : MonoBehaviour
             ReleaseDeadHold(); // the death hold belongs to the previous Penitent; re-entered below if the host still reports it dead
             ReleaseLocalFall();
             SetEntryHold(local, true);
+            Player2ProgressionSync.ReapplyClientProgressionIfPending(local);
         }
         if (InsideLevelChange())
         {
@@ -320,16 +324,20 @@ internal class CoopClientMovement : MonoBehaviour
             // Hidden and input-blocked until the first host state of this scene arrives (or the timeout), then snapped in.
             SetEntryHold(local, true);
             CoopClientWorldSync.PlayerPuppet puppet = CoopClientWorldSync.Instance != null ? CoopClientWorldSync.Instance.TryGetPuppet(slot) : null;
-            bool newState = puppet != null && !puppet.IsDead
+            ushort localHash = EnemySyncRegistry.SceneHash16();
+            bool sceneMatched = puppet != null && !puppet.IsDead
+                && localHash != 0 && puppet.RawPosSceneHash == localHash
+                && now - puppet.RawPosTime <= AlignMaxStateAge;
+            bool newState = sceneMatched || (puppet != null && !puppet.IsDead
                 && puppet.LastStateTime >= spawnTime + EntrySettleSeconds
-                && now - puppet.LastStateTime <= AlignMaxStateAge;
+                && now - puppet.LastStateTime <= AlignMaxStateAge);
             bool timedOut = now - spawnTime >= EntryTimeoutSeconds;
             if (!newState && !timedOut) return;
             if (puppet != null && puppet.Root != null)
             {
                 // Newest raw host position received for this scene (the Root is still the interpolated track of the previous scene).
                 // Falls back to the Root only when no post-load snapshot exists (timeout).
-                bool rawIsCurrent = puppet.RawPosTime >= spawnTime + EntrySettleSeconds;
+                bool rawIsCurrent = sceneMatched || puppet.RawPosTime >= spawnTime + EntrySettleSeconds;
                 Vector3 entryPos = rawIsCurrent ? new Vector3(puppet.RawPos.x, puppet.RawPos.y, puppet.Root.transform.position.z) : puppet.Root.transform.position;
                 puppet.Interp.Reset();
                 puppet.Interp.Add(now, entryPos.x, entryPos.y);
@@ -666,6 +674,31 @@ internal class CoopClientMovement : MonoBehaviour
         public readonly float[] NextCorrectionAt = new float[9]; // indexed by ClientCorrectionReason (1..8); 0 = may send
         public bool Tracking;
         public bool ActiveLogged;
+        public bool GravityZeroed;
+        public float SavedGravityScale = 3f;
+    }
+
+    private static void SetHostGravitySuppressed(HostSlotState st, Penitent pen, bool suppressed)
+    {
+        if (st == null || st.GravityZeroed == suppressed) return;
+        PlatformCharacterController ctrl = pen != null ? pen.PlatformCharacterController : null;
+        if (ctrl == null || ctrl.PlatformCharacterPhysics == null)
+        {
+            if (!suppressed) st.GravityZeroed = false;
+            return;
+        }
+        if (suppressed)
+        {
+            float current = ctrl.PlatformCharacterPhysics.GravityScale;
+            st.SavedGravityScale = current > 0.01f ? current : 3f;
+            ctrl.PlatformCharacterPhysics.GravityScale = 0f;
+            st.GravityZeroed = true;
+        }
+        else
+        {
+            ctrl.PlatformCharacterPhysics.GravityScale = st.SavedGravityScale > 0.01f ? st.SavedGravityScale : 3f;
+            st.GravityZeroed = false;
+        }
     }
 
     private static readonly HostSlotState[] hostStates = new HostSlotState[CoopPlayerRegistry.MaxPlayers];
@@ -680,7 +713,12 @@ internal class CoopClientMovement : MonoBehaviour
     /// <summary>Host: forgets everything about a slot (new handshake, disconnect).</summary>
     internal static void HostResetSlot(int slot)
     {
-        if (slot >= 0 && slot < hostStates.Length) hostStates[slot] = null;
+        if (slot >= 0 && slot < hostStates.Length)
+        {
+            if (hostStates[slot] != null && hostStates[slot].GravityZeroed)
+                SetHostGravitySuppressed(hostStates[slot], CoopPlayerRegistry.GetPenitent(slot), false);
+            hostStates[slot] = null;
+        }
         if (slot >= 0 && slot < fixupLogged.Length) fixupLogged[slot] = false;
         CoopNetworkManager.SetGuestMovementSuppressed(slot, false);
     }
@@ -850,6 +888,7 @@ internal class CoopClientMovement : MonoBehaviour
             {
                 HostTickSlot(slot, st, pen);
                 if (!st.Tracking && st.AnimOverriding) ClearAnimOverride(slot, st);
+                if (!st.Tracking && st.GravityZeroed) SetHostGravitySuppressed(st, pen, false);
             }
             catch (Exception e) { SwallowedExceptions.Report(e, "CoopClientMovement.HostTickSlot"); }
         }
@@ -871,6 +910,7 @@ internal class CoopClientMovement : MonoBehaviour
             st.Tracking = false;
             st.DivergedFor = 0f;
             st.RejectSince = -1f;
+            st.GravityZeroed = false;
         }
 
         byte reason = AuthoritativeReason(pen, slot);
@@ -878,6 +918,7 @@ internal class CoopClientMovement : MonoBehaviour
         if (reason != 0)
         {
             // The host owns this state: drop the reports, and pull the client to the host copy if it is elsewhere.
+            SetHostGravitySuppressed(st, pen, false);
             st.Interp.Reset();
             st.Has = false;
             st.Tracking = false;
@@ -1001,6 +1042,7 @@ internal class CoopClientMovement : MonoBehaviour
         EntityOrientation wanted = st.LastFacingRight ? EntityOrientation.Right : EntityOrientation.Left;
         if (pen.GetOrientation() != wanted) pen.SetOrientation(wanted);
         st.Tracking = true;
+        SetHostGravitySuppressed(st, pen, true);
         ApplyReportedAnimation(slot, st, pen, now);
 
         if (!st.ActiveLogged)

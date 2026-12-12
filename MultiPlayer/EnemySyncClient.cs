@@ -56,6 +56,8 @@ internal static class EnemySyncClient
     }
 
     private static readonly SequenceFilter StateSequence = new SequenceFilter();
+    private static readonly AdaptiveInterpDelay EnemyInterpDelay = new AdaptiveInterpDelay(0.075f, 0.20f, 0.12f, 1f / 20f);
+    internal static float CurrentEnemyInterpDelay => EnemyInterpDelay.CurrentDelay;
     private static ushort _stateSeqScene;
 
     // Host-only ids (spawned on the host, not here): rate-limited local creation attempts, reset per scene.
@@ -71,6 +73,7 @@ internal static class EnemySyncClient
         _hostOnlyScene = sceneHash;
         HostOnlyAttempts.Clear();
         PendingClones.Clear();
+        EnemyInterpDelay.Reset();
     }
 
     internal static void ApplyState(EnemyStateData d)
@@ -79,6 +82,7 @@ internal static class EnemySyncClient
         if (d.SceneHash != _stateSeqScene) { _stateSeqScene = d.SceneHash; StateSequence.Reset(); }
         if (!StateSequence.Accept(d.Sequence)) return; // out-of-order / duplicate unreliable packet
         ResetPerSceneIfNeeded(d.SceneHash);
+        EnemyInterpDelay.Observe(Time.unscaledTime);
         DashParryDebugLog.LogOnce("EnemySync.state." + d.SceneHash,
             $"[EnemySync] primer EnemyState en escena '{EnemySyncRegistry.GetCurrentSceneName()}' ({d.Enemies.Length} entradas, seq {d.Sequence})");
 

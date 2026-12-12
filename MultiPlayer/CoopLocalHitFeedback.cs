@@ -97,7 +97,7 @@ internal static class CoopLocalHitFeedback
 
                     Record(netId);
                     CoopNetDiag.OnLocalHit();
-                    puppet.NotifyHit();
+                    CoopHitEvents.FlashTarget(enemy.gameObject, enemy.SpriteRenderer);
                     LogFirstInScene(enemy.name);
                 }
             }

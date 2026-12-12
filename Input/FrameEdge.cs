@@ -25,3 +25,44 @@ internal sealed class FrameEdge
         return IsStale(frame) ? Update(frame, readHeld()) : down;
     }
 }
+
+/// <summary>
+/// Caps steady-state client input packets to ~60 Hz while allowing immediate sends whenever any button bit changes.
+/// Pure (Unity-free) so it can be unit tested.
+/// </summary>
+public sealed class InputSendGate
+{
+    public const float DefaultInterval = 1f / 60f;
+
+    private readonly float _interval;
+    private float _nextSend;
+    private bool _hasSent;
+    private ushort _lastButtons;
+
+    public InputSendGate(float interval = DefaultInterval)
+    {
+        _interval = interval > 0f ? interval : DefaultInterval;
+    }
+
+    public bool ShouldSend(float now, ushort buttons)
+    {
+        if (!_hasSent || buttons != _lastButtons)
+        {
+            _hasSent = true;
+            _lastButtons = buttons;
+            _nextSend = now + _interval;
+            return true;
+        }
+        if (now < _nextSend) return false;
+        _nextSend += _interval;
+        if (now - _nextSend > _interval) _nextSend = now + _interval;
+        return true;
+    }
+
+    public void Reset()
+    {
+        _hasSent = false;
+        _nextSend = 0f;
+        _lastButtons = 0;
+    }
+}

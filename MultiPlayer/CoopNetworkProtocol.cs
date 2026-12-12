@@ -54,7 +54,11 @@ public enum CoopPacketType : byte
     /// <summary>Client -> host (unreliable, 30 Hz): position / velocity / animator of the client's own main player (see ClientMovementCodec).</summary>
     ClientOwnState = ClientMovementCodec.PacketClientOwnState,
     /// <summary>Host -> client (reliable): the host overrides the position of the client's own main player (see ClientMovementCodec).</summary>
-    ClientCorrection = ClientMovementCodec.PacketClientCorrection
+    ClientCorrection = ClientMovementCodec.PacketClientCorrection,
+    /// <summary>Host -> client (reliable): progression snapshot (skills, prayers, beads, relics, sword heart, stats) for the guest slot.</summary>
+    ProgressionSync = ProgressionSyncCodec.PacketProgressionSync,
+    /// <summary>Host -> client (reliable): combat/heal/prayer VFX event for remote player puppets.</summary>
+    PlayerVfx = PlayerVfxCodec.PacketPlayerVfx
 }
 
 [Flags]
@@ -110,6 +114,7 @@ public struct PlayerStateSync
 public class WorldStateData
 {
     public ushort Sequence;
+    public ushort SceneHash;
     public PlayerStateSync[] Players;
 }
 
@@ -206,6 +211,22 @@ public static class CoopNetworkProtocol
 {
     public const byte CURRENT_PROTOCOL_VERSION = CoopHandshakeCodec.ProtocolVersion;
 
+    private static readonly MemoryStream SharedWriteStream = new MemoryStream(1280);
+    private static readonly BinaryWriter SharedWriter = new BinaryWriter(SharedWriteStream, Encoding.UTF8);
+
+    private static BinaryWriter BeginWrite()
+    {
+        SharedWriteStream.Position = 0;
+        SharedWriteStream.SetLength(0);
+        return SharedWriter;
+    }
+
+    private static byte[] EndWrite()
+    {
+        SharedWriter.Flush();
+        return SharedWriteStream.ToArray();
+    }
+
     // --- Serializadores ---
 
     public static byte[] SerializeHandshakeRequest(HandshakeRequestData req)
@@ -251,17 +272,14 @@ public static class CoopNetworkProtocol
 
     public static byte[] SerializePlayerInput(PlayerInputData input)
     {
-        using (MemoryStream ms = new MemoryStream())
-        using (BinaryWriter writer = new BinaryWriter(ms))
-        {
-            writer.Write((byte)CoopPacketType.PlayerInput);
-            writer.Write(input.SlotIndex);
-            writer.Write(input.Sequence);
-            writer.Write((ushort)input.Buttons);
-            writer.Write(input.AxisX);
-            writer.Write(input.AxisY);
-            return ms.ToArray();
-        }
+        BinaryWriter writer = BeginWrite();
+        writer.Write((byte)CoopPacketType.PlayerInput);
+        writer.Write(input.SlotIndex);
+        writer.Write(input.Sequence);
+        writer.Write((ushort)input.Buttons);
+        writer.Write(input.AxisX);
+        writer.Write(input.AxisY);
+        return EndWrite();
     }
 
     public static PlayerInputData DeserializePlayerInput(byte[] data)
@@ -303,35 +321,33 @@ public static class CoopNetworkProtocol
 
     public static byte[] SerializeWorldState(WorldStateData state)
     {
-        using (MemoryStream ms = new MemoryStream())
-        using (BinaryWriter writer = new BinaryWriter(ms))
+        BinaryWriter writer = BeginWrite();
+        writer.Write((byte)CoopPacketType.WorldState);
+        writer.Write(state.Sequence);
+        writer.Write(state.SceneHash);
+        byte count = (byte)(state.Players != null ? state.Players.Length : 0);
+        writer.Write(count);
+        for (int i = 0; i < count; i++)
         {
-            writer.Write((byte)CoopPacketType.WorldState);
-            writer.Write(state.Sequence);
-            byte count = (byte)(state.Players != null ? state.Players.Length : 0);
-            writer.Write(count);
-            for (int i = 0; i < count; i++)
-            {
-                var p = state.Players[i];
-                writer.Write(p.SlotIndex);
-                writer.Write(p.PosX);
-                writer.Write(p.PosY);
-                writer.Write(p.FacingRight);
-                writer.Write(p.AnimStateHash);
-                writer.Write(p.AnimNormTime);
-                writer.Write(p.AnimBools);
-                writer.Write(p.CurrentHp);
-                writer.Write(p.MaxHp);
-                writer.Write(p.CurrentFervour);
-                writer.Write(p.MaxFervour);
-                writer.Write(p.Purge);
-                writer.Write(p.Flasks);
-                writer.Write(p.IsDead);
-                writer.Write(EncodeVelocity(p.VelX));
-                writer.Write(EncodeVelocity(p.VelY));
-            }
-            return ms.ToArray();
+            var p = state.Players[i];
+            writer.Write(p.SlotIndex);
+            writer.Write(p.PosX);
+            writer.Write(p.PosY);
+            writer.Write(p.FacingRight);
+            writer.Write(p.AnimStateHash);
+            writer.Write(p.AnimNormTime);
+            writer.Write(p.AnimBools);
+            writer.Write(p.CurrentHp);
+            writer.Write(p.MaxHp);
+            writer.Write(p.CurrentFervour);
+            writer.Write(p.MaxFervour);
+            writer.Write(p.Purge);
+            writer.Write(p.Flasks);
+            writer.Write(p.IsDead);
+            writer.Write(EncodeVelocity(p.VelX));
+            writer.Write(EncodeVelocity(p.VelY));
         }
+        return EndWrite();
     }
 
     public static WorldStateData DeserializeWorldState(byte[] data)
@@ -342,6 +358,7 @@ public static class CoopNetworkProtocol
             reader.ReadByte(); // packet type
             WorldStateData state = new WorldStateData();
             state.Sequence = reader.ReadUInt16();
+            state.SceneHash = reader.ReadUInt16();
             byte count = reader.ReadByte();
             state.Players = new PlayerStateSync[count];
             for (int i = 0; i < count; i++)
@@ -405,27 +422,24 @@ public static class CoopNetworkProtocol
 
     public static byte[] SerializeEnemyState(EnemyStateData d)
     {
-        using (MemoryStream ms = new MemoryStream())
-        using (BinaryWriter writer = new BinaryWriter(ms))
+        BinaryWriter writer = BeginWrite();
+        writer.Write((byte)CoopPacketType.EnemyState);
+        writer.Write(d.Sequence);
+        writer.Write(d.SceneHash);
+        int count = d.Enemies != null ? Math.Min(d.Enemies.Length, MAX_ENEMIES_PER_STATE_PACKET) : 0;
+        writer.Write((byte)count);
+        for (int i = 0; i < count; i++)
         {
-            writer.Write((byte)CoopPacketType.EnemyState);
-            writer.Write(d.Sequence);
-            writer.Write(d.SceneHash);
-            int count = d.Enemies != null ? Math.Min(d.Enemies.Length, MAX_ENEMIES_PER_STATE_PACKET) : 0;
-            writer.Write((byte)count);
-            for (int i = 0; i < count; i++)
-            {
-                var e = d.Enemies[i];
-                writer.Write(e.NetId);
-                writer.Write(e.X);
-                writer.Write(e.Y);
-                writer.Write((byte)e.Flags);
-                writer.Write(e.AnimShortHash);
-                writer.Write(e.AnimNormTime);
-                writer.Write(e.Hp);
-            }
-            return ms.ToArray();
+            var e = d.Enemies[i];
+            writer.Write(e.NetId);
+            writer.Write(e.X);
+            writer.Write(e.Y);
+            writer.Write((byte)e.Flags);
+            writer.Write(e.AnimShortHash);
+            writer.Write(e.AnimNormTime);
+            writer.Write(e.Hp);
         }
+        return EndWrite();
     }
 
     public static EnemyStateData DeserializeEnemyState(byte[] data)

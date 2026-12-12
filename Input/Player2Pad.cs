@@ -369,6 +369,20 @@ internal static class Player2Pad
         return ButtonDown(pad, "Left Bumper", "LB", "L1", "Left Shoulder");
     }
 
+    internal static bool GetParryHeld(Rewired.Joystick pad, int slotIndex = -1)
+    {
+        if (slotIndex >= 0)
+        {
+            string mapped = CoopControlsConfig.GetBindings(slotIndex).PadParry;
+            if (!string.IsNullOrEmpty(mapped))
+            {
+                if (ButtonHeld(pad, mapped)) return true;
+                if (AxisHeld(pad, "ParryTrigger", mapped)) return true;
+            }
+        }
+        return ButtonHeld(pad, "Left Bumper", "LB", "L1", "Left Shoulder");
+    }
+
     internal static bool GetHealDown(Rewired.Joystick pad, int slotIndex = -1)
     {
         if (slotIndex >= 0)
@@ -383,6 +397,20 @@ internal static class Player2Pad
         return ButtonDown(pad, "Right Bumper", "RB", "R1", "Right Shoulder");
     }
 
+    internal static bool GetHealHeld(Rewired.Joystick pad, int slotIndex = -1)
+    {
+        if (slotIndex >= 0)
+        {
+            string mapped = CoopControlsConfig.GetBindings(slotIndex).PadHeal;
+            if (!string.IsNullOrEmpty(mapped))
+            {
+                if (ButtonHeld(pad, mapped)) return true;
+                if (AxisHeld(pad, "HealTrigger", mapped)) return true;
+            }
+        }
+        return ButtonHeld(pad, "Right Bumper", "RB", "R1", "Right Shoulder");
+    }
+
     internal static bool GetInteractDown(Rewired.Joystick pad, int slotIndex = -1)
     {
         if (slotIndex >= 0)
@@ -395,6 +423,20 @@ internal static class Player2Pad
             }
         }
         return ButtonDown(pad, "Y Button", "Button Y", "Action Button 4", "Triangle", "Button 3", "Y");
+    }
+
+    internal static bool GetInteractHeld(Rewired.Joystick pad, int slotIndex = -1)
+    {
+        if (slotIndex >= 0)
+        {
+            string mapped = CoopControlsConfig.GetBindings(slotIndex).PadInteract;
+            if (!string.IsNullOrEmpty(mapped))
+            {
+                if (ButtonHeld(pad, mapped)) return true;
+                if (AxisHeld(pad, "InteractTrigger", mapped)) return true;
+            }
+        }
+        return ButtonHeld(pad, "Y Button", "Button Y", "Action Button 4", "Triangle", "Button 3", "Y");
     }
 
     internal static bool GetDashDown(Rewired.Joystick pad, int slotIndex = -1)
@@ -453,6 +495,20 @@ internal static class Player2Pad
         return AxisUp(pad, "PrayerTrigger", "Left Trigger", "LT", "L2") || ButtonUp(pad, "Left Trigger", "LT", "L2");
     }
 
+    internal static bool GetPrayerActivateHeld(Rewired.Joystick pad, int slotIndex = -1)
+    {
+        if (slotIndex >= 0)
+        {
+            string mapped = CoopControlsConfig.GetBindings(slotIndex).PadPrayer;
+            if (!string.IsNullOrEmpty(mapped))
+            {
+                if (AxisHeld(pad, "PrayerTrigger", mapped)) return true;
+                if (ButtonHeld(pad, mapped)) return true;
+            }
+        }
+        return AxisHeld(pad, "PrayerTrigger", "Left Trigger", "LT", "L2") || ButtonHeld(pad, "Left Trigger", "LT", "L2");
+    }
+
     internal static bool Left => GetLeft(Pad);
     internal static bool Right => GetRight(Pad);
     internal static bool Up => GetUp(Pad);
@@ -473,6 +529,7 @@ internal static class Player2Pad
             || (ButtonDown(pad, "Back", "Select", "Share", "View") && ButtonHeld(pad, "Start", "Options", "Menu Button"));
     }
     internal static bool GetStartDown(Rewired.Joystick pad) => ButtonDown(pad, "Start", "Options", "Menu Button");
+    internal static bool GetStartHeld(Rewired.Joystick pad) => ButtonHeld(pad, "Start", "Options", "Menu Button");
     internal static bool GetMenuDown(Rewired.Joystick pad, int slotIndex = -1)
     {
         if (pad == null) return false;
@@ -486,11 +543,31 @@ internal static class Player2Pad
         }
         return ButtonDown(pad, "Back", "Select", "View", "Share", "Touchpad Button", "TouchpadButton", "Touchpad", "Menu", "Menu Button", "Start", "Options");
     }
+    internal static bool GetMenuHeld(Rewired.Joystick pad, int slotIndex = -1)
+    {
+        if (pad == null) return false;
+        if (slotIndex >= 0)
+        {
+            string mapped = CoopControlsConfig.GetBindings(slotIndex).PadMenu;
+            if (!string.IsNullOrEmpty(mapped))
+            {
+                if (GetButtonHeldMapped(pad, mapped)) return true;
+            }
+        }
+        return ButtonHeld(pad, "Back", "Select", "View", "Share", "Touchpad Button", "TouchpadButton", "Touchpad", "Menu", "Menu Button", "Start", "Options");
+    }
     internal static bool GetButtonDownMapped(Rewired.Joystick pad, string mapped)
     {
         if (pad == null || string.IsNullOrEmpty(mapped)) return false;
         if (ButtonDown(pad, mapped)) return true;
         if (AxisDown(pad, "MappedTrigger_" + mapped, mapped)) return true;
+        return false;
+    }
+    internal static bool GetButtonHeldMapped(Rewired.Joystick pad, string mapped)
+    {
+        if (pad == null || string.IsNullOrEmpty(mapped)) return false;
+        if (ButtonHeld(pad, mapped)) return true;
+        if (AxisHeld(pad, "MappedTrigger_" + mapped, mapped)) return true;
         return false;
     }
     internal static bool StartDown => GetStartDown(Pad);

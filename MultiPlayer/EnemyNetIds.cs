@@ -1072,6 +1072,30 @@ public static class ClientCorrectionReason
             default: return "Unknown" + reason;
         }
     }
+
+    public static int Priority(byte reason)
+    {
+        switch (reason)
+        {
+            case LevelChange: return 5;
+            case Teleport: return 4;
+            case Dead: return 3;
+            case Blocked: return 2;
+            case Hurt:
+            case Divergence:
+            case Speed:
+            case Resume:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+
+    /// <summary>True if <paramref name="incomingReason"/> should replace any currently pending correction.</summary>
+    public static bool ShouldReplace(bool hasPending, byte pendingReason, byte incomingReason)
+    {
+        return !hasPending || Priority(incomingReason) >= Priority(pendingReason);
+    }
 }
 
 /// <summary>Host -> client (reliable): place the client's local Penitent of <see cref="Slot"/> at (X, Y).</summary>
@@ -1178,5 +1202,172 @@ public static class ClientMovementCodec
     private static bool IsFinite(float v)
     {
         return !float.IsNaN(v) && !float.IsInfinity(v);
+    }
+}
+
+/// <summary>
+/// Host -> client (reliable): authoritative progression snapshot for an online guest's slot
+/// (skills, owned &amp; equipped prayers/beads/relics/heart, bead slots, flasks). Applied in memory only on the client.
+/// </summary>
+public struct ProgressionSyncData
+{
+    public byte Slot;
+    public string[] UnlockedSkills;
+    public string[] OwnedPrayers;
+    public string EquippedPrayer;
+    public string[] OwnedBeads;
+    public string[] EquippedBeads;
+    public string[] OwnedRelics;
+    public string[] EquippedRelics;
+    public string[] OwnedSwords;
+    public string EquippedSword;
+    public byte BeadSlots;
+    public byte MaxFlasks;
+    public float FlaskHealthBonus;
+}
+
+/// <summary>Pure (Unity-free) serializer for <see cref="ProgressionSyncData"/>.</summary>
+public static class ProgressionSyncCodec
+{
+    public const byte PacketProgressionSync = 56;
+    public const int MaxListItems = 128;
+    public const int MaxEquippedBeads = 8;
+    public const int MaxEquippedRelics = 3;
+    public const int MaxIdLength = 64;
+
+    public static byte[] Serialize(ProgressionSyncData d)
+    {
+        using (var ms = new MemoryStream())
+        using (var w = new BinaryWriter(ms))
+        {
+            w.Write(PacketProgressionSync);
+            w.Write(d.Slot);
+            w.Write(d.BeadSlots);
+            w.Write(d.MaxFlasks);
+            w.Write(float.IsNaN(d.FlaskHealthBonus) || float.IsInfinity(d.FlaskHealthBonus) ? 0f : d.FlaskHealthBonus);
+            WriteArray(w, d.UnlockedSkills, MaxListItems);
+            WriteArray(w, d.OwnedPrayers, MaxListItems);
+            w.Write(ClampId(d.EquippedPrayer));
+            WriteArray(w, d.OwnedBeads, MaxListItems);
+            WriteArray(w, d.EquippedBeads, MaxEquippedBeads);
+            WriteArray(w, d.OwnedRelics, MaxListItems);
+            WriteArray(w, d.EquippedRelics, MaxEquippedRelics);
+            WriteArray(w, d.OwnedSwords, MaxListItems);
+            w.Write(ClampId(d.EquippedSword));
+            return ms.ToArray();
+        }
+    }
+
+    /// <summary>Returns false for malformed, truncated, out-of-bounds, or wrong-type payloads.</summary>
+    public static bool TryDeserialize(byte[] data, out ProgressionSyncData d)
+    {
+        d = default(ProgressionSyncData);
+        if (data == null || data.Length < 10 || data[0] != PacketProgressionSync) return false;
+        try
+        {
+            using (var ms = new MemoryStream(data))
+            using (var r = new BinaryReader(ms))
+            {
+                r.ReadByte(); // packet type
+                d.Slot = r.ReadByte();
+                d.BeadSlots = r.ReadByte();
+                d.MaxFlasks = r.ReadByte();
+                d.FlaskHealthBonus = r.ReadSingle();
+                if (float.IsNaN(d.FlaskHealthBonus) || float.IsInfinity(d.FlaskHealthBonus)) return false;
+
+                if (!ReadArray(r, MaxListItems, out d.UnlockedSkills)) return false;
+                if (!ReadArray(r, MaxListItems, out d.OwnedPrayers)) return false;
+                d.EquippedPrayer = ClampId(r.ReadString());
+                if (!ReadArray(r, MaxListItems, out d.OwnedBeads)) return false;
+                if (!ReadArray(r, MaxEquippedBeads, out d.EquippedBeads)) return false;
+                if (!ReadArray(r, MaxListItems, out d.OwnedRelics)) return false;
+                if (!ReadArray(r, MaxEquippedRelics, out d.EquippedRelics)) return false;
+                if (!ReadArray(r, MaxListItems, out d.OwnedSwords)) return false;
+                d.EquippedSword = ClampId(r.ReadString());
+                return ms.Position == ms.Length;
+            }
+        }
+        catch (EndOfStreamException) { return false; }
+        catch (IOException) { return false; }
+        catch (ArgumentException) { return false; }
+    }
+
+    private static string ClampId(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return "";
+        return id.Length > MaxIdLength ? id.Substring(0, MaxIdLength) : id;
+    }
+
+    private static void WriteArray(BinaryWriter w, string[] items, int max)
+    {
+        int count = items != null ? Math.Min(items.Length, max) : 0;
+        w.Write((byte)count);
+        for (int i = 0; i < count; i++) w.Write(ClampId(items[i]));
+    }
+
+    private static bool ReadArray(BinaryReader r, int max, out string[] items)
+    {
+        byte count = r.ReadByte();
+        if (count > max)
+        {
+            items = null;
+            return false;
+        }
+        items = new string[count];
+        for (int i = 0; i < count; i++) items[i] = ClampId(r.ReadString());
+        return true;
+    }
+}
+
+/// <summary>Kinds of remote player combat/prayer visual events (<see cref="PlayerVfxEventData"/>).</summary>
+public static class PlayerVfxKind
+{
+    public const byte SwordSlash = 1;
+    public const byte ParryClash = 2;
+    public const byte HealStart = 3;
+    public const byte HealStop = 4;
+    public const byte PrayerCast = 5;
+}
+
+/// <summary>Host -> client (reliable): visual combat/heal/prayer effect played by a remote player puppet.</summary>
+public struct PlayerVfxEventData
+{
+    public byte Slot;
+    public byte Kind;
+    public int Param;
+    public byte Flags; // bit 0 = FacingRight
+}
+
+/// <summary>Pure (Unity-free) serializer for <see cref="PlayerVfxEventData"/>.</summary>
+public static class PlayerVfxCodec
+{
+    public const byte PacketPlayerVfx = 57;
+    public const int PayloadSize = 8;
+
+    public static byte[] Serialize(PlayerVfxEventData d)
+    {
+        using (var ms = new MemoryStream(PayloadSize))
+        using (var w = new BinaryWriter(ms))
+        {
+            w.Write(PacketPlayerVfx);
+            w.Write(d.Slot);
+            w.Write(d.Kind);
+            w.Write(d.Param);
+            w.Write(d.Flags);
+            return ms.ToArray();
+        }
+    }
+
+    public static bool TryDeserialize(byte[] data, out PlayerVfxEventData d)
+    {
+        d = default(PlayerVfxEventData);
+        if (data == null || data.Length != PayloadSize || data[0] != PacketPlayerVfx) return false;
+        byte kind = data[2];
+        if (kind < PlayerVfxKind.SwordSlash || kind > PlayerVfxKind.PrayerCast) return false;
+        d.Slot = data[1];
+        d.Kind = kind;
+        d.Param = BitConverter.ToInt32(data, 3);
+        d.Flags = data[7];
+        return true;
     }
 }

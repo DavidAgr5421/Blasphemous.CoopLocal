@@ -108,4 +108,17 @@ public class ClientMovementCodecTests
         acc.ClientSideMovement = false;
         Assert.False(CoopHandshakeCodec.DeserializeAccept(CoopHandshakeCodec.SerializeAccept(acc)).ClientSideMovement);
     }
+
+    [Fact]
+    public void CorrectionPriority_PreservesCriticalOverridesOverLowerReasons()
+    {
+        Assert.True(ClientCorrectionReason.ShouldReplace(false, 0, ClientCorrectionReason.Hurt));
+        Assert.False(ClientCorrectionReason.ShouldReplace(true, ClientCorrectionReason.Teleport, ClientCorrectionReason.Hurt));
+        Assert.False(ClientCorrectionReason.ShouldReplace(true, ClientCorrectionReason.Dead, ClientCorrectionReason.Blocked));
+        Assert.False(ClientCorrectionReason.ShouldReplace(true, ClientCorrectionReason.LevelChange, ClientCorrectionReason.Teleport));
+
+        Assert.True(ClientCorrectionReason.ShouldReplace(true, ClientCorrectionReason.Hurt, ClientCorrectionReason.Teleport));
+        Assert.True(ClientCorrectionReason.ShouldReplace(true, ClientCorrectionReason.Hurt, ClientCorrectionReason.Resume));
+        Assert.True(ClientCorrectionReason.ShouldReplace(true, ClientCorrectionReason.Blocked, ClientCorrectionReason.Dead));
+    }
 }

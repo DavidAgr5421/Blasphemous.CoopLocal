@@ -12,8 +12,6 @@ namespace Blasphemous.CoopLocal.MultiPlayer;
 /// </summary>
 public class CoopEnemyPuppet : MonoBehaviour
 {
-    /// <summary>Puppets are drawn this far behind the receive clock (host streams enemies at 20 Hz).</summary>
-    private const float InterpDelay = 0.12f;
     /// <summary>Local animator must disagree with the host state this long before it is forced back.</summary>
     private const float AnimDriftTolerance = 0.3f;
     /// <summary>A dead boss stays visible this long (death animation streamed by the host) before it is hidden.</summary>
@@ -59,7 +57,7 @@ public class CoopEnemyPuppet : MonoBehaviour
             return;
         }
         if (!_hasTarget || !MultiPlayer.CoopNetworkManager.IsOnlineClient) return;
-        if (!_interp.Sample(Time.unscaledTime - InterpDelay, out float x, out float y)) return;
+        if (!_interp.Sample(Time.unscaledTime - EnemySyncClient.CurrentEnemyInterpDelay, out float x, out float y)) return;
         Vector3 cur = transform.position;
         transform.position = new Vector3(x, y, cur.z);
     }

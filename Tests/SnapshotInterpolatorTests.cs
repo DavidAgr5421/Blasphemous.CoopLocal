@@ -108,4 +108,40 @@ public class SnapshotInterpolatorTests
         interp.Sample(0.2, out float x, out _);
         Assert.Equal(50f, x, 3);
     }
+
+    [Fact]
+    public void AdaptiveInterpDelay_SettlesLowOnSteadyLan_AndRisesOnJitter()
+    {
+        var adaptive = new AdaptiveInterpDelay(0.055f, 0.18f, 0.10f, 1f / 30f);
+        Assert.Equal(0.10f, adaptive.CurrentDelay, 3);
+
+        // Steady 30 Hz LAN arrivals -> settles toward minDelay
+        double t = 0.0;
+        for (int i = 0; i < 120; i++)
+        {
+            t += 1.0 / 30.0;
+            adaptive.Observe(t);
+        }
+        Assert.InRange(adaptive.CurrentDelay, 0.055f, 0.065f);
+
+        float settledLan = adaptive.CurrentDelay;
+
+        // Heavy jittery arrivals (alternating 10ms / 90ms) -> rises quickly
+        for (int i = 0; i < 20; i++)
+        {
+            t += (i % 2 == 0) ? 0.010 : 0.090;
+            adaptive.Observe(t);
+        }
+        Assert.True(adaptive.CurrentDelay > settledLan + 0.03f);
+        Assert.True(adaptive.CurrentDelay <= 0.18f);
+
+        // Large stream pause (> 0.5s) does not corrupt delay
+        float beforeGap = adaptive.CurrentDelay;
+        t += 2.0;
+        adaptive.Observe(t);
+        Assert.Equal(beforeGap, adaptive.CurrentDelay, 4);
+
+        adaptive.Reset();
+        Assert.Equal(0.10f, adaptive.CurrentDelay, 3);
+    }
 }

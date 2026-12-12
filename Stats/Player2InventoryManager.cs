@@ -74,7 +74,12 @@ internal static class Player2InventoryManager
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         CoopSaveManager.SaveCurrentSlot();
+        if (MultiPlayer.CoopNetworkManager.IsOnlineHost)
+        {
+            MultiPlayer.CoopNetworkManager.SendProgressionToConnectedClients();
+        }
 
     }
 
@@ -791,6 +796,7 @@ internal static class InventoryManager_AddPrayer_P2_Patch
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (prayer != null)
 
         {
@@ -821,6 +827,7 @@ internal static class InventoryManager_AddPrayerById_P2_Patch
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (!string.IsNullOrEmpty(idPrayer))
 
         {
@@ -851,6 +858,7 @@ internal static class InventoryManager_AddRosaryBead_P2_Patch
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (rosaryBead != null)
 
         {
@@ -881,6 +889,7 @@ internal static class InventoryManager_AddRosaryBeadById_P2_Patch
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (!string.IsNullOrEmpty(idRosaryBead))
 
         {
@@ -911,6 +920,7 @@ internal static class InventoryManager_AddSword_P2_Patch
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (sword != null && !SwordElementalUpgrades.IsElementalHeart(sword.id))
 
         {
@@ -941,6 +951,7 @@ internal static class InventoryManager_AddSwordById_P2_Patch
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (!string.IsNullOrEmpty(idSword) && !SwordElementalUpgrades.IsElementalHeart(idSword))
 
         {
@@ -971,6 +982,7 @@ internal static class InventoryManager_AddRelic_P2_Patch
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (relic != null)
 
         {
@@ -1001,6 +1013,7 @@ internal static class InventoryManager_AddRelicById_P2_Patch
 
     {
 
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (!string.IsNullOrEmpty(idRelic))
 
         {
@@ -1025,6 +1038,7 @@ internal static class InventoryManager_AddBaseObject_P2_Patch
 {
     private static void Postfix(Framework.Inventory.BaseInventoryObject inbObject, bool __result)
     {
+        if (MultiPlayer.CoopNetworkManager.IsOnlineClient || Player2ProgressionSync.ApplyingClientProgression) return;
         if (inbObject == null) return;
         if (inbObject is Framework.Inventory.Prayer prayer)
         {
