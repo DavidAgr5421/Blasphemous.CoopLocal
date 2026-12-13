@@ -954,9 +954,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillVeneno1,
-            "Ponzoña de Mea Culpa I",
-            "Imbuye la espada con toxina: 1.5 de daño/s + 0.25% de salud máx./s durante 6s. Sube +50% cada 4 golpes (hasta +150%; 12 en jefes).\nRequiere equipar el Corazón de Ponzoña Viva.",
-            "Requiere equipar el Corazón de Ponzoña Viva en el menú de Mea Culpa.",
+            CoopLoc.T("Ponzoña de Mea Culpa I", "Venom of Mea Culpa I"),
+            CoopLoc.T(
+                "Imbuye la espada con toxina: 1.5 de daño/s + 0.25% de salud máx./s durante 6s. Sube +50% cada 4 golpes (hasta +150%; 12 en jefes).\nRequiere equipar el Corazón de Ponzoña Viva.",
+                "Imbues the blade with toxin: 1.5 dmg/s + 0.25% max HP/s for 6s. Increases +50% every 4 hits (up to +150%; 12 on bosses).\nRequires equipping the Heart of Living Venom."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de Ponzoña Viva en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Living Venom in the Mea Culpa menu."),
             tier: 1,
             cost: 600,
             parent: "",
@@ -967,9 +971,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillVeneno2,
-            "Ponzoña de Mea Culpa II",
-            "Aumenta la potencia tóxica: 3 de daño/s + 0.4% de salud máx./s durante 8s. Con el Corazón, el enemigo envenenado que muere contagia a los cercanos (Contagio).\nRequiere equipar el Corazón de Ponzoña Viva.",
-            "Requiere equipar el Corazón de Ponzoña Viva en el menú de Mea Culpa.",
+            CoopLoc.T("Ponzoña de Mea Culpa II", "Venom of Mea Culpa II"),
+            CoopLoc.T(
+                "Aumenta la potencia tóxica: 3 de daño/s + 0.4% de salud máx./s durante 8s. Con el Corazón, el enemigo envenenado que muere contagia a los cercanos (Contagio).\nRequiere equipar el Corazón de Ponzoña Viva.",
+                "Increases toxic potency: 3 dmg/s + 0.4% max HP/s for 8s. With the Heart, poisoned enemies spread venom to nearby foes on death (Contagion).\nRequires equipping the Heart of Living Venom."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de Ponzoña Viva en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Living Venom in the Mea Culpa menu."),
             tier: 2,
             cost: 6500,
             parent: SkillVeneno1,
@@ -980,9 +988,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillVeneno3,
-            "Ponzoña de Mea Culpa III",
-            "Ponzoña letal máxima: 4.5 de daño/s + 0.6% de salud máx./s durante 10s. Con el Corazón, contagia a los cercanos al morir (Contagio).\nRequiere equipar el Corazón de Ponzoña Viva.",
-            "Requiere equipar el Corazón de Ponzoña Viva en el menú de Mea Culpa.",
+            CoopLoc.T("Ponzoña de Mea Culpa III", "Venom of Mea Culpa III"),
+            CoopLoc.T(
+                "Ponzoña letal máxima: 4.5 de daño/s + 0.6% de salud máx./s durante 10s. Con el Corazón, contagia a los cercanos al morir (Contagio).\nRequiere equipar el Corazón de Ponzoña Viva.",
+                "Maximum lethal venom: 4.5 dmg/s + 0.6% max HP/s for 10s. With the Heart, spreads to nearby enemies on death (Contagion).\nRequires equipping the Heart of Living Venom."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de Ponzoña Viva en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Living Venom in the Mea Culpa menu."),
             tier: 3,
             cost: 16000,
             parent: SkillVeneno2,
@@ -993,9 +1005,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillSangrado1,
-            "Filo Sangrante I",
-            "Acumula sangrado en 6 golpes (10 en jefes): estalla un 3% de salud máx. (tope 15% de la vida base en enemigos normales) y 3 de daño/s por 5s.\nRequiere equipar el Corazón de la Hemorragia Sagrada.",
-            "Requiere equipar el Corazón de la Hemorragia Sagrada en el menú de Mea Culpa.",
+            CoopLoc.T("Filo Sangrante I", "Bleeding Edge I"),
+            CoopLoc.T(
+                "Acumula sangrado en 6 golpes (10 en jefes): estalla un 3% de salud máx. (tope 15% de la vida base en enemigos normales) y 3 de daño/s por 5s.\nRequiere equipar el Corazón de la Hemorragia Sagrada.",
+                "Builds bleed in 6 hits (10 on bosses): bursts for 3% max HP (capped at 15% base HP on normal enemies) and 3 dmg/s for 5s.\nRequires equipping the Heart of Sacred Hemorrhage."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de la Hemorragia Sagrada en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Sacred Hemorrhage in the Mea Culpa menu."),
             tier: 1,
             cost: 600,
             parent: "",
@@ -1006,9 +1022,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillSangrado2,
-            "Filo Sangrante II",
-            "Heridas profundas tras el umbral: estalla un 4.5% de salud máx. y 4.5 de daño/s por 5s. Cada aplicación suma +20% de daño (máx +100%).\nRequiere equipar el Corazón de la Hemorragia Sagrada.",
-            "Requiere equipar el Corazón de la Hemorragia Sagrada en el menú de Mea Culpa.",
+            CoopLoc.T("Filo Sangrante II", "Bleeding Edge II"),
+            CoopLoc.T(
+                "Heridas profundas tras el umbral: estalla un 4.5% de salud máx. y 4.5 de daño/s por 5s. Cada aplicación suma +20% de daño (máx +100%).\nRequiere equipar el Corazón de la Hemorragia Sagrada.",
+                "Deep wounds past the threshold: bursts for 4.5% max HP and 4.5 dmg/s for 5s. Each trigger adds +20% damage (max +100%).\nRequires equipping the Heart of Sacred Hemorrhage."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de la Hemorragia Sagrada en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Sacred Hemorrhage in the Mea Culpa menu."),
             tier: 2,
             cost: 6500,
             parent: SkillSangrado1,
@@ -1019,9 +1039,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillSangrado3,
-            "Filo Sangrante III",
-            "Hemorragia devastadora tras el umbral: estalla un 6% de salud máx. y 6 de daño/s por 5s. Con +100% acumulado, cada golpe extiende el sangrado 0.5s (Sangria, máx 8s).\nRequiere equipar el Corazón de la Hemorragia Sagrada.",
-            "Requiere equipar el Corazón de la Hemorragia Sagrada en el menú de Mea Culpa.",
+            CoopLoc.T("Filo Sangrante III", "Bleeding Edge III"),
+            CoopLoc.T(
+                "Hemorragia devastadora tras el umbral: estalla un 6% de salud máx. y 6 de daño/s por 5s. Con +100% acumulado, cada golpe extiende el sangrado 0.5s (Sangria, máx 8s).\nRequiere equipar el Corazón de la Hemorragia Sagrada.",
+                "Devastating hemorrhage past the threshold: bursts for 6% max HP and 6 dmg/s for 5s. At max +100% stacks, each hit extends bleed by 0.5s (max 8s).\nRequires equipping the Heart of Sacred Hemorrhage."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de la Hemorragia Sagrada en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Sacred Hemorrhage in the Mea Culpa menu."),
             tier: 3,
             cost: 16000,
             parent: SkillSangrado2,
@@ -1032,9 +1056,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillElectrico1,
-            "Centella de Mea Culpa I",
-            "Tras 6 golpes sobre el mismo enemigo lo congela 1.5s (0.4s en jefes) y lo golpea con una descarga de 10 de daño. Cada golpe añade además 4 de daño eléctrico (+0.4% de la vida máx.). Inmune a nuevos golpes eléctricos 4s tras descongelar (8s en jefes).\nRequiere equipar el Corazón del Relámpago Consagrado.",
-            "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
+            CoopLoc.T("Centella de Mea Culpa I", "Spark of Mea Culpa I"),
+            CoopLoc.T(
+                "Tras 6 golpes sobre el mismo enemigo lo congela 1.5s (0.4s en jefes) y lo golpea con una descarga de 10 de daño. Cada golpe añade además 4 de daño eléctrico (+0.4% de la vida máx.). Inmune a nuevos golpes eléctricos 4s tras descongelar (8s en jefes).\nRequiere equipar el Corazón del Relámpago Consagrado.",
+                "After 6 hits on the same enemy, stuns it for 1.5s (0.4s on bosses) and strikes with a 10-damage discharge. Each hit also adds 4 lightning damage (+0.4% max HP). Immune to new stuns for 4s after recovery (8s on bosses).\nRequires equipping the Heart of Consecrated Lightning."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Consecrated Lightning in the Mea Culpa menu."),
             tier: 1,
             cost: 600,
             parent: "",
@@ -1045,9 +1073,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillElectrico2,
-            "Centella de Mea Culpa II",
-            "Tras 5 golpes: congela 2s (0.6s en jefes) y descarga 20 de daño. La descarga salta como arco a 1 enemigo cercano (12 de daño, +2 golpes eléctricos). Cada golpe añade además 6 de daño eléctrico (+0.6% de la vida máx.).\nRequiere equipar el Corazón del Relámpago Consagrado.",
-            "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
+            CoopLoc.T("Centella de Mea Culpa II", "Spark of Mea Culpa II"),
+            CoopLoc.T(
+                "Tras 5 golpes: congela 2s (0.6s en jefes) y descarga 20 de daño. La descarga salta como arco a 1 enemigo cercano (12 de daño, +2 golpes eléctricos). Cada golpe añade además 6 de daño eléctrico (+0.6% de la vida máx.).\nRequiere equipar el Corazón del Relámpago Consagrado.",
+                "After 5 hits: stuns for 2s (0.6s on bosses) and discharges 20 damage. The discharge arcs to 1 nearby enemy (12 damage, +2 lightning stacks). Each hit also adds 6 lightning damage (+0.6% max HP).\nRequires equipping the Heart of Consecrated Lightning."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Consecrated Lightning in the Mea Culpa menu."),
             tier: 2,
             cost: 6500,
             parent: SkillElectrico1,
@@ -1058,9 +1090,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillElectrico3,
-            "Centella de Mea Culpa III",
-            "Tras 4 golpes: congela 2.5s (0.8s en jefes) y descarga 32 de daño. La descarga salta como arco a 2 enemigos cercanos (19 de daño, +2 golpes eléctricos). Cada golpe añade además 9 de daño eléctrico (+0.9% de la vida máx.).\nRequiere equipar el Corazón del Relámpago Consagrado.",
-            "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
+            CoopLoc.T("Centella de Mea Culpa III", "Spark of Mea Culpa III"),
+            CoopLoc.T(
+                "Tras 4 golpes: congela 2.5s (0.8s en jefes) y descarga 32 de daño. La descarga salta como arco a 2 enemigos cercanos (19 de daño, +2 golpes eléctricos). Cada golpe añade además 9 de daño eléctrico (+0.9% de la vida máx.).\nRequiere equipar el Corazón del Relámpago Consagrado.",
+                "After 4 hits: stuns for 2.5s (0.8s on bosses) and discharges 32 damage. The discharge arcs to 2 nearby enemies (19 damage, +2 lightning stacks). Each hit also adds 9 lightning damage (+0.9% max HP).\nRequires equipping the Heart of Consecrated Lightning."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
+                "Requires equipping the Heart of Consecrated Lightning in the Mea Culpa menu."),
             tier: 3,
             cost: 16000,
             parent: SkillElectrico2,
@@ -1071,9 +1107,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillMaldicion1,
-            "Maldición de Mea Culpa I",
-            "Cada golpe maldice al enemigo 6s: su daño a los jugadores se reduce un 10%. Tras 5 golpes sobre el mismo enemigo la reducción se multiplica x1.4 mientras dure la maldición (máx. 35%; x0.6 contra jefes). Cada golpe además cura al portador un 0.5% de su salud máx. (3s de enfriamiento; cada enemigo solo puede curar cada 4s).\nRequiere equipar el Corazón de la Maldición Penitente.",
-            "Requiere equipar el Corazón de la Maldición Penitente en el menú de Mea Culpa.",
+            CoopLoc.T("Maldición de Mea Culpa I", "Curse of Mea Culpa I"),
+            CoopLoc.T(
+                "Cada golpe maldice al enemigo 6s: su daño a los jugadores se reduce un 10%. Tras 5 golpes sobre el mismo enemigo la reducción se multiplica x1.4 mientras dure la maldición (máx. 35%; x0.6 contra jefes). Cada golpe además cura al portador un 0.5% de su salud máx. (3s de enfriamiento; cada enemigo solo puede curar cada 4s).\nRequiere equipar el Corazón de la Maldición Penitente.",
+                "Each hit curses the enemy for 6s: its damage to players is reduced by 10%. After 5 hits on the same enemy, the reduction is multiplied by 1.4x while cursed (max 35%; 0.6x vs bosses). Each hit also heals the wielder for 0.5% max HP (3s cooldown; 4s per enemy).\nRequires equipping the Heart of the Penitent Curse."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de la Maldición Penitente en el menú de Mea Culpa.",
+                "Requires equipping the Heart of the Penitent Curse in the Mea Culpa menu."),
             tier: 1,
             cost: 600,
             parent: "",
@@ -1084,9 +1124,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillMaldicion2,
-            "Maldición de Mea Culpa II",
-            "Maldición más profunda (7s): -18% al daño del enemigo (x1.4 tras 5 golpes) y drenaje del 0.75% de salud máx. por golpe (3s de enfriamiento).\nRequiere equipar el Corazón de la Maldición Penitente.",
-            "Requiere equipar el Corazón de la Maldición Penitente en el menú de Mea Culpa.",
+            CoopLoc.T("Maldición de Mea Culpa II", "Curse of Mea Culpa II"),
+            CoopLoc.T(
+                "Maldición más profunda (7s): -18% al daño del enemigo (x1.4 tras 5 golpes) y drenaje del 0.75% de salud máx. por golpe (3s de enfriamiento).\nRequiere equipar el Corazón de la Maldición Penitente.",
+                "Deeper curse (7s): -18% enemy damage (1.4x after 5 hits) and drains 0.75% max HP per hit (3s cooldown).\nRequires equipping the Heart of the Penitent Curse."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de la Maldición Penitente en el menú de Mea Culpa.",
+                "Requires equipping the Heart of the Penitent Curse in the Mea Culpa menu."),
             tier: 2,
             cost: 6500,
             parent: SkillMaldicion1,
@@ -1097,9 +1141,13 @@ internal static class SwordElementalUpgrades
         RegisterOrUpdateSkill(
             allSkills,
             SkillMaldicion3,
-            "Maldición de Mea Culpa III",
-            "Maldición suprema (8s): -25% al daño del enemigo (x1.4 tras 5 golpes, máx. 35%) y drenaje del 1% de salud máx. por golpe (3s de enfriamiento).\nRequiere equipar el Corazón de la Maldición Penitente.",
-            "Requiere equipar el Corazón de la Maldición Penitente en el menú de Mea Culpa.",
+            CoopLoc.T("Maldición de Mea Culpa III", "Curse of Mea Culpa III"),
+            CoopLoc.T(
+                "Maldición suprema (8s): -25% al daño del enemigo (x1.4 tras 5 golpes, máx. 35%) y drenaje del 1% de salud máx. por golpe (3s de enfriamiento).\nRequiere equipar el Corazón de la Maldición Penitente.",
+                "Supreme curse (8s): -25% enemy damage (1.4x after 5 hits, max 35%) and drains 1% max HP per hit (3s cooldown).\nRequires equipping the Heart of the Penitent Curse."),
+            CoopLoc.T(
+                "Requiere equipar el Corazón de la Maldición Penitente en el menú de Mea Culpa.",
+                "Requires equipping the Heart of the Penitent Curse in the Mea Culpa menu."),
             tier: 3,
             cost: 16000,
             parent: SkillMaldicion2,
@@ -1187,36 +1235,52 @@ internal static class SwordElementalUpgrades
             allSwords,
             ownSwords,
             HeartVenenoId,
-            "Corazón de Ponzoña Viva",
-            "Canaliza la Senda del Veneno desbloqueada en el Árbol de Habilidades.\n• Veneno I: 1.5 de daño/s + 0.25% vida máx./s durante 6s.\n• Veneno II: 3 de daño/s + 0.4% vida máx./s durante 8s.\n• Veneno III: 4.5 de daño/s + 0.6% vida máx./s durante 10s.\nContagio (Veneno II+): al morir un enemigo envenenado, propaga el veneno a los enemigos a 4 unidades con 50% de la duración restante.\n(El daño de veneno solo se aplica mientras este corazón está equipado y se posee al menos Ponzoña de Mea Culpa I).",
-            "Un corazón cristalizado en bilis esmeralda que late al unísono con las espinas del puño de Mea Culpa.",
+            CoopLoc.T("Corazón de Ponzoña Viva", "Heart of Living Venom"),
+            CoopLoc.T(
+                "Canaliza la Senda del Veneno desbloqueada en el Árbol de Habilidades.\n• Veneno I: 1.5 de daño/s + 0.25% vida máx./s durante 6s.\n• Veneno II: 3 de daño/s + 0.4% vida máx./s durante 8s.\n• Veneno III: 4.5 de daño/s + 0.6% vida máx./s durante 10s.\nContagio (Veneno II+): al morir un enemigo envenenado, propaga el veneno a los enemigos a 4 unidades con 50% de la duración restante.\n(El daño de veneno solo se aplica mientras este corazón está equipado y se posee al menos Ponzoña de Mea Culpa I).",
+                "Channels the Path of Venom unlocked in the Skill Tree.\n• Venom I: 1.5 dmg/s + 0.25% max HP/s for 6s.\n• Venom II: 3 dmg/s + 0.4% max HP/s for 8s.\n• Venom III: 4.5 dmg/s + 0.6% max HP/s for 10s.\nContagion (Venom II+): when a poisoned enemy dies, spreads venom to enemies within 4 units with 50% remaining duration.\n(Venom damage only applies while this heart is equipped and at least Venom of Mea Culpa I is unlocked)."),
+            CoopLoc.T(
+                "Un corazón cristalizado en bilis esmeralda que late al unísono con las espinas del puño de Mea Culpa.",
+                "A heart crystallized in emerald bile that beats in unison with the thorns of Mea Culpa's hilt."),
             venenoHeartSprite);
 
         RegisterOrUpdateSwordHeart(
             allSwords,
             ownSwords,
             HeartSangradoId,
-            "Corazón de la Hemorragia Sagrada",
-            "Canaliza la Senda del Sangrado desbloqueada en el Árbol de Habilidades.\nCada impacto acumula sangrado (Umbral: 6 golpes en enemigos normales, 10 en jefes).\n• Sangrado I: 3% Vida Máx + 3 de daño/s por 5s.\n• Sangrado II: 4.5% Vida Máx + 4.5 de daño/s por 5s.\n• Sangrado III: 6% Vida Máx + 6 de daño/s por 5s.\nSangria: con el bonus al máximo (+100%), cada golpe durante el sangrado lo extiende 0.5s (máx. 8s).\n(El sangrado solo se aplica mientras este corazón está equipado y se posee al menos Filo Sangrante I).",
-            "Forjado en sangre coagulada del Milagro, desgarra el interior de quienes sufren el castigo reiterado del acero.",
+            CoopLoc.T("Corazón de la Hemorragia Sagrada", "Heart of Sacred Hemorrhage"),
+            CoopLoc.T(
+                "Canaliza la Senda del Sangrado desbloqueada en el Árbol de Habilidades.\nCada impacto acumula sangrado (Umbral: 6 golpes en enemigos normales, 10 en jefes).\n• Sangrado I: 3% Vida Máx + 3 de daño/s por 5s.\n• Sangrado II: 4.5% Vida Máx + 4.5 de daño/s por 5s.\n• Sangrado III: 6% Vida Máx + 6 de daño/s por 5s.\nSangria: con el bonus al máximo (+100%), cada golpe durante el sangrado lo extiende 0.5s (máx. 8s).\n(El sangrado solo se aplica mientras este corazón está equipado y se posee al menos Filo Sangrante I).",
+                "Channels the Path of Bleeding unlocked in the Skill Tree.\nEach hit builds bleed (Threshold: 6 hits on normal enemies, 10 on bosses).\n• Bleed I: 3% Max HP + 3 dmg/s for 5s.\n• Bleed II: 4.5% Max HP + 4.5 dmg/s for 5s.\n• Bleed III: 6% Max HP + 6 dmg/s for 5s.\nBleed Extension: at max bonus (+100%), each hit during bleed extends it by 0.5s (max 8s).\n(Bleed only applies while this heart is equipped and at least Bleeding Edge I is unlocked)."),
+            CoopLoc.T(
+                "Forjado en sangre coagulada del Milagro, desgarra el interior de quienes sufren el castigo reiterado del acero.",
+                "Forged in the Miracle's clotted blood, it tears open those who endure the repeated punishment of steel."),
             sangradoHeartSprite);
 
         RegisterOrUpdateSwordHeart(
             allSwords,
             ownSwords,
             HeartElectricoId,
-            "Corazón del Relámpago Consagrado",
-            "Canaliza la Senda de la Electricidad desbloqueada en el Árbol de Habilidades.\nLos golpes acumulan carga eléctrica en el enemigo; al llegar al umbral lo congela y lo fulmina con una descarga.\n• Centella I: 6 golpes, congela 1.5s (jefe 0.4s), descarga 10.\n• Centella II: 5 golpes, congela 2s (jefe 0.6s), descarga 20 + arco a 1 enemigo.\n• Centella III: 4 golpes, congela 2.5s (jefe 0.8s), descarga 32 + arcos a 2 enemigos.\nConductor: los arcos saltan a enemigos a 5 unidades (60% de la descarga). Tras descongelar el enemigo es inmune 4s (8s en jefes).\n(La descarga solo se activa mientras este corazón está equipado y se posee al menos Centella de Mea Culpa I).",
-            "Un corazón atravesado por centellas benditas del Milagro que resuena con cada tajo de Mea Culpa.",
+            CoopLoc.T("Corazón del Relámpago Consagrado", "Heart of Consecrated Lightning"),
+            CoopLoc.T(
+                "Canaliza la Senda de la Electricidad desbloqueada en el Árbol de Habilidades.\nLos golpes acumulan carga eléctrica en el enemigo; al llegar al umbral lo congela y lo fulmina con una descarga.\n• Centella I: 6 golpes, congela 1.5s (jefe 0.4s), descarga 10.\n• Centella II: 5 golpes, congela 2s (jefe 0.6s), descarga 20 + arco a 1 enemigo.\n• Centella III: 4 golpes, congela 2.5s (jefe 0.8s), descarga 32 + arcos a 2 enemigos.\nConductor: los arcos saltan a enemigos a 5 unidades (60% de la descarga). Tras descongelar el enemigo es inmune 4s (8s en jefes).\n(La descarga solo se activa mientras este corazón está equipado y se posee al menos Centella de Mea Culpa I).",
+                "Channels the Path of Lightning unlocked in the Skill Tree.\nHits build electric charge on the enemy; reaching the threshold stuns and strikes it with a discharge.\n• Spark I: 6 hits, stuns 1.5s (boss 0.4s), 10 dmg discharge.\n• Spark II: 5 hits, stuns 2s (boss 0.6s), 20 dmg discharge + arcs to 1 enemy.\n• Spark III: 4 hits, stuns 2.5s (boss 0.8s), 32 dmg discharge + arcs to 2 enemies.\nConductor: arcs jump to enemies within 5 units (60% discharge dmg). After recovery, the enemy is immune for 4s (8s on bosses).\n(Discharge only triggers while this heart is equipped and at least Spark of Mea Culpa I is unlocked)."),
+            CoopLoc.T(
+                "Un corazón atravesado por centellas benditas del Milagro que resuena con cada tajo de Mea Culpa.",
+                "A heart pierced by blessed sparks of the Miracle that resonates with every slash of Mea Culpa."),
             electricoHeartSprite);
 
         RegisterOrUpdateSwordHeart(
             allSwords,
             ownSwords,
             HeartMaldicionId,
-            "Corazón de la Maldición Penitente",
-            "Canaliza la Senda de la Maldición desbloqueada en el Árbol de Habilidades.\nCada impacto maldice al enemigo (renovable): reduce el daño que inflige a los jugadores.\n• Maldición I: 6s, -10% daño enemigo + drenaje 0.5% de vida máx.\n• Maldición II: 7s, -18% daño enemigo + drenaje 0.75% de vida máx.\n• Maldición III: 8s, -25% daño enemigo + drenaje 1% de vida máx.\nTras 5 golpes sobre el mismo enemigo la reducción se multiplica x1.4 (máx. 35%; x0.6 contra jefes). El drenaje tiene 3s de enfriamiento (4s por enemigo).\nPacto: con la maldición potenciada, el 35% de la curación también se da a los demás jugadores vivos.\n(Solo se aplica mientras este corazón está equipado y se posee al menos Maldición de Mea Culpa I).",
-            "Un corazón envuelto en cera negra y plegarias retorcidas: marchita la furia de quien osa herir al Penitente.",
+            CoopLoc.T("Corazón de la Maldición Penitente", "Heart of the Penitent Curse"),
+            CoopLoc.T(
+                "Canaliza la Senda de la Maldición desbloqueada en el Árbol de Habilidades.\nCada impacto maldice al enemigo (renovable): reduce el daño que inflige a los jugadores.\n• Maldición I: 6s, -10% daño enemigo + drenaje 0.5% de vida máx.\n• Maldición II: 7s, -18% daño enemigo + drenaje 0.75% de vida máx.\n• Maldición III: 8s, -25% daño enemigo + drenaje 1% de vida máx.\nTras 5 golpes sobre el mismo enemigo la reducción se multiplica x1.4 (máx. 35%; x0.6 contra jefes). El drenaje tiene 3s de enfriamiento (4s por enemigo).\nPacto: con la maldición potenciada, el 35% de la curación también se da a los demás jugadores vivos.\n(Solo se aplica mientras este corazón está equipado y se posee al menos Maldición de Mea Culpa I).",
+                "Channels the Path of the Curse unlocked in the Skill Tree.\nEach hit curses the enemy (refreshable): reduces the damage it deals to players.\n• Curse I: 6s, -10% enemy damage + 0.5% max HP drain.\n• Curse II: 7s, -18% enemy damage + 0.75% max HP drain.\n• Curse III: 8s, -25% enemy damage + 1% max HP drain.\nAfter 5 hits on the same enemy, the reduction is multiplied by 1.4x (max 35%; 0.6x vs bosses). Drain has a 3s cooldown (4s per enemy).\nPact: with the empowered curse, 35% of the healing is also shared with other living players.\n(Only applies while this heart is equipped and at least Curse of Mea Culpa I is unlocked)."),
+            CoopLoc.T(
+                "Un corazón envuelto en cera negra y plegarias retorcidas: marchita la furia de quien osa herir al Penitente.",
+                "A heart wrapped in black wax and twisted prayers: withers the fury of anyone who dares strike the Penitent One."),
             maldicionHeartSprite);
 
         for (int p = 1; p < 4; p++)

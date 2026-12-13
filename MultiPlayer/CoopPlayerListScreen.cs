@@ -311,18 +311,18 @@ internal sealed class CoopPlayerListScreen
     /// <summary>"Mando 2" for a bound connected gamepad (its position among connected ones), or why it has no number.</summary>
     internal static string ControllerLabel(string joystickKey)
     {
-        if (string.IsNullOrEmpty(joystickKey)) return "Mando (sin asignar)";
+        if (string.IsNullOrEmpty(joystickKey)) return CoopLoc.T("Mando (sin asignar)", "Gamepad (unassigned)", pt: "Controle (não atribuído)", fr: "Manette (non assignée)", de: "Controller (nicht zugewiesen)", it: "Controller (non assegnato)");
         Rewired.Joystick joy = Player2Pad.FindJoystickByKey(joystickKey);
-        if (joy == null) return "Mando (no conectado)";
-        return "Mando " + (Player2Pad.JoystickIndexOf(joy) + 1);
+        if (joy == null) return CoopLoc.T("Mando (no conectado)", "Gamepad (disconnected)", pt: "Controle (desconectado)", fr: "Manette (déconnectée)", de: "Controller (getrennt)", it: "Controller (disconnesso)");
+        return CoopLoc.T("Mando ", "Gamepad ", pt: "Controle ", fr: "Manette ", de: "Controller ", it: "Controller ") + (Player2Pad.JoystickIndexOf(joy) + 1);
     }
 
     private static string ModeLabel(LocalPlayerEntry e)
     {
         switch (e.Mode)
         {
-            case LocalPlayerMode.Keyboard: return "Teclado";
-            case LocalPlayerMode.Online: return "En línea (Steam)";
+            case LocalPlayerMode.Keyboard: return CoopLoc.T("Teclado", "Keyboard", pt: "Teclado", fr: "Clavier", de: "Tastatur", it: "Tastiera");
+            case LocalPlayerMode.Online: return CoopLoc.T("En línea (Steam)", "Online (Steam)", pt: "Online (Steam)", fr: "En ligne (Steam)", de: "Online (Steam)", it: "Online (Steam)");
             default: return ControllerLabel(e.JoystickKey);
         }
     }
@@ -354,7 +354,7 @@ internal sealed class CoopPlayerListScreen
             Color32 pal = CoopGameConfig.Palette[colorIdx].Color;
 
             rowBgs[i].color = sel ? new Color(1f, 0.85f, 0.4f, 0.10f) : new Color(0f, 0f, 0f, 0f);
-            rowNames[i].text = "Jugador " + (i + 1);
+            rowNames[i].text = CoopLoc.T("Jugador ", "Player ", pt: "Jogador ", fr: "Joueur ", de: "Spieler ", it: "Giocatore ") + (i + 1);
             rowNames[i].color = pal;
 
             string mode = ModeLabel(e);
@@ -372,10 +372,17 @@ internal sealed class CoopPlayerListScreen
             }
         }
 
-        SetButton(addObj, addBg, addText, Model.CanAdd, item == ItemAdd, "+ AÑADIR JUGADOR", new Color(0.12f, 0.25f, 0.16f, 0.95f));
-        SetButton(removeObj, removeBg, removeText, Model.CanRemove, item == ItemRemove, "- QUITAR ÚLTIMO JUGADOR", new Color(0.30f, 0.12f, 0.10f, 0.95f));
+        SetButton(addObj, addBg, addText, Model.CanAdd, item == ItemAdd, CoopLoc.T("+ AÑADIR JUGADOR", "+ ADD PLAYER", pt: "+ ADICIONAR JOGADOR", fr: "+ AJOUTER JOUEUR", de: "+ SPIELER HINZUFÜGEN", it: "+ AGGIUNGI GIOCATORE"), new Color(0.12f, 0.25f, 0.16f, 0.95f));
+        SetButton(removeObj, removeBg, removeText, Model.CanRemove, item == ItemRemove, CoopLoc.T("- QUITAR ÚLTIMO JUGADOR", "- REMOVE LAST PLAYER", pt: "- REMOVER ÚLTIMO JOGADOR", fr: "- RETIRER DERNIER JOUEUR", de: "- LETZTEN SPIELER ENTFERNEN", it: "- RIMUOVI ULTIMO GIOCATORE"), new Color(0.30f, 0.12f, 0.10f, 0.95f));
         SetButton(startObj, startBg, startText, true, item == ItemStart, request.StartLabel, new Color(0.12f, 0.28f, 0.16f, 0.95f));
         SetButton(backObj, backBg, backText, true, item == ItemBack, request.BackLabel, new Color(0.25f, 0.12f, 0.10f, 0.95f));
+        legendText.text = CoopLoc.T(
+            "[Arriba/Abajo] Seleccionar   |   [Izq/Der / Enter / A] Cambiar control   |   [Esc / B] Atrás",
+            "[Up/Down] Select   |   [Left/Right / Enter / A] Change input   |   [Esc / B] Back",
+            pt: "[Cima/Baixo] Selecionar   |   [Esq/Dir / Enter / A] Alterar controle   |   [Esc / B] Voltar",
+            fr: "[Haut/Bas] Sélectionner   |   [Gauche/Droite / Entrée / A] Changer   |   [Échap / B] Retour",
+            de: "[Hoch/Runter] Auswählen   |   [Links/Rechts / Enter / A] Ändern   |   [Esc / B] Zurück",
+            it: "[Su/Giù] Seleziona   |   [Sinistra/Destra / Invio / A] Cambia   |   [Esc / B] Indietro");
         RefreshStatus();
     }
 

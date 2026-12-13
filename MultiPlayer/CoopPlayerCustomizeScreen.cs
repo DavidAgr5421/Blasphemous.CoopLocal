@@ -95,7 +95,7 @@ internal sealed class CoopPlayerCustomizeScreen
 
     // Gamepad binding prompt (local flows only)
     private GameObject bindingOverlay;
-    private Text bindingTitleText, bindingInfoText, bindingMessageText;
+    private Text bindingTitleText, bindingInfoText, bindingMessageText, bindingLegendText;
     private bool binding;
     private float bindingCooldown;
     private int bindingPadCount = -1;
@@ -225,8 +225,7 @@ internal sealed class CoopPlayerCustomizeScreen
         bindingTitleText = AddText(bindingOverlay.transform, "BindingTitle", new Vector2(0f, 90f), new Vector2(1200f, 60f), 30, TextAnchor.MiddleCenter, SelectedColor);
         bindingInfoText = AddText(bindingOverlay.transform, "BindingInfo", new Vector2(0f, 20f), new Vector2(1200f, 36f), 18, TextAnchor.MiddleCenter, Color.white);
         bindingMessageText = AddText(bindingOverlay.transform, "BindingMessage", new Vector2(0f, -40f), new Vector2(1200f, 36f), 18, TextAnchor.MiddleCenter, new Color(1f, 0.55f, 0.45f, 1f));
-        Text bindingLegend = AddText(bindingOverlay.transform, "BindingLegend", new Vector2(0f, -260f), new Vector2(1200f, 30f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
-        bindingLegend.text = "[Esc / Select (Back) del mando] Cancelar";
+        bindingLegendText = AddText(bindingOverlay.transform, "BindingLegend", new Vector2(0f, -260f), new Vector2(1200f, 30f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
         bindingOverlay.SetActive(false);
 
         root.SetActive(false);
@@ -447,8 +446,9 @@ internal sealed class CoopPlayerCustomizeScreen
         bindingCooldown = 0.35f; // the press that opened the prompt must not bind itself
         bindingPadCount = -1;
         selected = RowConfirm;
-        bindingTitleText.text = "Pulsa cualquier botón del mando para el Jugador " + PlayerNumber;
+        bindingTitleText.text = CoopLoc.T("Pulsa cualquier botón del mando para el Jugador ", "Press any gamepad button for Player ") + PlayerNumber;
         bindingMessageText.text = "";
+        bindingLegendText.text = CoopLoc.T("[Esc / Select (Back) del mando] Cancelar", "[Esc / Select (Back) on gamepad] Cancel");
         UpdateBindingInfo();
         bindingOverlay.SetActive(true);
         bindingOverlay.transform.SetAsLastSibling();
@@ -471,7 +471,9 @@ internal sealed class CoopPlayerCustomizeScreen
             ? Rewired.ReInput.controllers.Joysticks.Count : 0;
         if (count == bindingPadCount) return;
         bindingPadCount = count;
-        bindingInfoText.text = count == 0 ? "No hay mandos conectados: conecta uno" : "Mandos conectados: " + count;
+        bindingInfoText.text = count == 0
+            ? CoopLoc.T("No hay mandos conectados: conecta uno", "No gamepads connected: connect one")
+            : CoopLoc.T("Mandos conectados: ", "Connected gamepads: ") + count;
     }
 
     private void HandleBinding(float dt)
@@ -496,7 +498,7 @@ internal sealed class CoopPlayerCustomizeScreen
             return;
         }
 
-        string error = Binding != null ? Binding.TryBind(page, Player2Pad.JoystickKey(pad)) : "Mando no válido";
+        string error = Binding != null ? Binding.TryBind(page, Player2Pad.JoystickKey(pad)) : CoopLoc.T("Mando no válido", "Invalid gamepad");
         if (error != null)
         {
             bindingMessageText.text = error;
@@ -570,32 +572,34 @@ internal sealed class CoopPlayerCustomizeScreen
         {
             case CoopCustomizeMode.LocalSlotSetup:
                 return n > 1
-                    ? $"Jugador local {page + 1} de {n}   |   Nueva partida cooperativa"
-                    : "Elige cómo se verá este jugador   |   Nueva partida cooperativa";
+                    ? CoopLoc.T($"Jugador local {page + 1} de {n}   |   Nueva partida cooperativa", $"Local player {page + 1} of {n}   |   New co-op match")
+                    : CoopLoc.T("Elige cómo se verá este jugador   |   Nueva partida cooperativa", "Choose how this player will look   |   New co-op match");
             case CoopCustomizeMode.HostMatchConfig:
-                return "Elige cómo se verá este jugador   |   Partida guardada";
+                return CoopLoc.T("Elige cómo se verá este jugador   |   Partida guardada", "Choose how this player will look   |   Saved match");
             default:
                 return n > 1
-                    ? $"Jugador {page + 1} de {n} en este PC   |   Sala {CoopCodeFont.Mark(request.RoomCode)}"
-                    : $"Elige cómo te verán los demás jugadores   |   Sala {CoopCodeFont.Mark(request.RoomCode)}";
+                    ? CoopLoc.T($"Jugador {page + 1} de {n} en este PC   |   Sala {CoopCodeFont.Mark(request.RoomCode)}", $"Player {page + 1} of {n} on this PC   |   Room {CoopCodeFont.Mark(request.RoomCode)}")
+                    : CoopLoc.T($"Elige cómo te verán los demás jugadores   |   Sala {CoopCodeFont.Mark(request.RoomCode)}", $"Choose how other players will see you   |   Room {CoopCodeFont.Mark(request.RoomCode)}");
         }
     }
 
     private string ConfirmLabel()
     {
-        if (!IsLastPage) return "SIGUIENTE";
+        if (!IsLastPage) return CoopLoc.T("SIGUIENTE", "NEXT");
         switch (request.Mode)
         {
-            case CoopCustomizeMode.LocalSlotSetup: return "CONTINUAR";
-            case CoopCustomizeMode.HostMatchConfig: return "COMENZAR PARTIDA";
-            default: return "UNIRSE A LA SALA";
+            case CoopCustomizeMode.LocalSlotSetup: return CoopLoc.T("CONTINUAR", "CONTINUE");
+            case CoopCustomizeMode.HostMatchConfig: return CoopLoc.T("COMENZAR PARTIDA", "START MATCH");
+            default: return CoopLoc.T("UNIRSE A LA SALA", "JOIN ROOM");
         }
     }
 
     private string BackLabel()
     {
-        if (page > 0) return "ATRÁS";
-        return request.Mode == CoopCustomizeMode.OnlineJoin ? "ATRÁS (SALIR DE LA SALA)" : "ATRÁS (SIN GUARDAR)";
+        if (page > 0) return CoopLoc.T("ATRÁS", "BACK");
+        return request.Mode == CoopCustomizeMode.OnlineJoin
+            ? CoopLoc.T("ATRÁS (SALIR DE LA SALA)", "BACK (LEAVE ROOM)")
+            : CoopLoc.T("ATRÁS (SIN GUARDAR)", "BACK (DISCARD)");
     }
 
     private void Refresh()
@@ -605,7 +609,11 @@ internal sealed class CoopPlayerCustomizeScreen
         int colorIdx = Mathf.Clamp(p.ColorIndex, 0, CoopGameConfig.Palette.Length - 1);
         CoopGameConfig.PaletteEntry pal = CoopGameConfig.Palette[colorIdx];
 
-        titleText.text = "PERSONALIZANDO JUGADOR " + PlayerNumber;
+        titleText.text = CoopLoc.T("PERSONALIZANDO JUGADOR ", "CUSTOMIZING PLAYER ") + PlayerNumber;
+        labels[RowName].text = CoopLoc.T("NOMBRE", "NAME");
+        labels[RowColor].text = CoopLoc.T("COLOR", "COLOR");
+        labels[RowSkin].text = CoopLoc.T("SKIN", "SKIN");
+        labels[RowDevice].text = CoopLoc.T("TIPO DE CONTROL", "INPUT DEVICE");
         CoopCodeLine.SetText(subtitleText, Subtitle());
 
         string name = editingName ? nameBuffer + (cursorOn ? "|" : " ") : p.Name;
@@ -614,7 +622,9 @@ internal sealed class CoopPlayerCustomizeScreen
         values[RowColor].text = selected == RowColor ? $"◄  {pal.Name}  ►" : pal.Name;
         values[RowSkin].text = selected == RowSkin ? $"◄  {CoopGameConfig.GetSkinDisplayName(p.SkinId)}  ►" : CoopGameConfig.GetSkinDisplayName(p.SkinId);
         if (Binding != null)
-            values[RowDevice].text = selected == RowDevice && Binding.IsController(page) ? $"{device}   [Enter: reasignar]" : device;
+            values[RowDevice].text = selected == RowDevice && Binding.IsController(page)
+                ? $"{device}   [{CoopLoc.T("Enter: reasignar", "Enter: rebind")}]"
+                : device;
         else
             values[RowDevice].text = selected == RowDevice ? $"◄  {device}  ►" : device;
         values[RowConfirm].text = ConfirmLabel();
@@ -646,8 +656,8 @@ internal sealed class CoopPlayerCustomizeScreen
         RefreshSkinPreview(p.SkinId);
 
         legendText.text = editingName
-            ? "Escribe el nombre   |   [Enter] Confirmar   |   [Esc] Cancelar"
-            : "[Arriba/Abajo] Seleccionar   |   [Izq/Der] Cambiar   |   [Enter / A] Editar / Aceptar   |   [Esc / B] Atrás";
+            ? CoopLoc.T("Escribe el nombre   |   [Enter] Confirmar   |   [Esc] Cancelar", "Type name   |   [Enter] Confirm   |   [Esc] Cancel")
+            : CoopLoc.T("[Arriba/Abajo] Seleccionar   |   [Izq/Der] Cambiar   |   [Enter / A] Editar / Aceptar   |   [Esc / B] Atrás", "[Up/Down] Select   |   [Left/Right] Change   |   [Enter / A] Edit / Confirm   |   [Esc / B] Back");
     }
 
     private void RefreshSkinPreview(string skinId)

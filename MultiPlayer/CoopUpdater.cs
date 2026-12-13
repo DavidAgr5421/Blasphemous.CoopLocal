@@ -22,7 +22,9 @@ namespace Blasphemous.CoopLocal;
 internal sealed class CoopUpdater : MonoBehaviour
 {
     private const string ReleasesUrl = "https://api.github.com/repos/DavidAgr5421/Blasphemous.CoopLocal/releases?per_page=30";
-    private const float StartDelay = 4f;
+    private const float StartDelay = 1.5f;
+    // Vista previa temporal del diálogo de actualización (dejar "" para usar solo GitHub Releases).
+    private const string FakeUpdateVersion = "";
 
     private enum State { Idle, Checking, Available, Downloading, Notice }
 
@@ -51,7 +53,15 @@ internal sealed class CoopUpdater : MonoBehaviour
     // ------------------------------------------------------------------ comprobación
     private IEnumerator CheckRoutine()
     {
-        yield return new WaitForSeconds(StartDelay);
+        yield return new WaitForSecondsRealtime(StartDelay);
+        if (!string.IsNullOrEmpty(FakeUpdateVersion))
+        {
+            newVersion = FakeUpdateVersion;
+            assetUrl = "";
+            state = State.Available;
+            Log("Vista previa de actualización falsa: " + newVersion);
+            yield break;
+        }
         state = State.Checking;
         UnityWebRequest req = UnityWebRequest.Get(ReleasesUrl);
         req.SetRequestHeader("Accept", "application/vnd.github+json");
@@ -139,6 +149,13 @@ internal sealed class CoopUpdater : MonoBehaviour
     private IEnumerator DownloadRoutine()
     {
         state = State.Downloading;
+        if (string.IsNullOrEmpty(assetUrl))
+        {
+            Notice(CoopLoc.T(
+                "Vista previa de actualización (" + newVersion + "): no hay paquete real para descargar.",
+                "Update preview (" + newVersion + "): no real package to download."));
+            yield break;
+        }
         string dir = Path.Combine(GameDir(), Path.Combine("Modding", "CoopLocal_update"));
         string zip = Path.Combine(dir, "update.zip");
         UnityWebRequest req = UnityWebRequest.Get(assetUrl);
@@ -148,7 +165,7 @@ internal sealed class CoopUpdater : MonoBehaviour
 
         if (req.isNetworkError || req.isHttpError || req.downloadHandler.data == null || req.downloadHandler.data.Length < 1024)
         {
-            Notice("No se pudo descargar la actualización.\n" + req.error);
+            Notice(CoopLoc.T("No se pudo descargar la actualización.\n", "Could not download the update.\n") + req.error);
             req.Dispose();
             yield break;
         }
@@ -158,11 +175,13 @@ internal sealed class CoopUpdater : MonoBehaviour
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(zip, req.downloadHandler.data);
             LaunchApplyScript(dir, zip);
-            Notice("Versión " + newVersion + " descargada.\nSe instalará automáticamente al cerrar el juego.");
+            Notice(CoopLoc.T(
+                "Versión " + newVersion + " descargada.\nSe instalará automáticamente al cerrar el juego.",
+                "Version " + newVersion + " downloaded.\nIt will be installed automatically when you close the game."));
         }
         catch (Exception e)
         {
-            Notice("No se pudo preparar la actualización.\n" + e.Message);
+            Notice(CoopLoc.T("No se pudo preparar la actualización.\n", "Could not prepare the update.\n") + e.Message);
         }
         req.Dispose();
     }
@@ -243,24 +262,34 @@ internal sealed class CoopUpdater : MonoBehaviour
         return CoopGameSetupUI.IsOpen || CoopJoinLobbyUI.IsOpen || CoopMatchConfigUI.IsOpen || CoopPrematchChoiceUI.IsOpen;
     }
 
+    private static bool IsMainMenuReady()
+    {
+        try
+        {
+            string lvl = Framework.Managers.Core.LevelManager?.currentLevel?.LevelName;
+            return string.Equals(lvl, "MainMenu", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception) { return false; }
+    }
+
     private void Update()
     {
         bool want = (state == State.Available || state == State.Downloading || state == State.Notice)
-                    && !InGameplay() && !OtherModalOpen();
+                    && IsMainMenuReady() && !OtherModalOpen();
         if (!want)
         {
             if (root != null && root.activeSelf) SetVisible(false);
             return;
         }
         if (root == null) Build();
-        if (!root.activeSelf) { SetVisible(true); selected = BtnUpdate; cooldown = 0.35f; nav.Reset(); }
+        if (!root.activeSelf) { SetVisible(true); selected = BtnUpdate; cooldown = 0.5f; nav.Reset(); }
 
         // Keep the vanilla menu from reacting to the same keys while the dialog is up
         var es = UnityEngine.EventSystems.EventSystem.current;
         if (es != null) { es.sendNavigationEvents = false; if (es.currentSelectedGameObject != null) es.SetSelectedGameObject(null); }
 
         Refresh();
-        if (cooldown > 0f) { cooldown -= Time.unscaledDeltaTime; return; }
+        if (cooldown > 0f) { cooldown -= Mathf.Min(Time.unscaledDeltaTime, 0.05f); return; }
         if (state == State.Downloading) return;
 
         nav.Read();
@@ -289,9 +318,11 @@ internal sealed class CoopUpdater : MonoBehaviour
 
     private void SetVisible(bool on)
     {
+        if (on) CoopGameSetupUI.ApplyGameFont(root);
         root.SetActive(on);
         var es = UnityEngine.EventSystems.EventSystem.current;
         if (!on && es != null && !OtherModalOpen()) es.sendNavigationEvents = true;
+        Log(on ? ("Mostrando diálogo de actualización (" + newVersion + ")") : "Ocultando diálogo de actualización");
         if (on) Sfx("event:/SFX/UI/ChangeTab");
     }
 
@@ -301,27 +332,50 @@ internal sealed class CoopUpdater : MonoBehaviour
         switch (state)
         {
             case State.Available:
-                titleText.text = "NUEVA VERSIÓN DISPONIBLE";
-                bodyText.text = "Hay una nueva versión de CoopLocal: " + newVersion + "  (tienes la " + local + ").\n" +
-                                "Se descargará ahora y se instalará al cerrar el juego.";
-                legendText.text = "[Arriba/Abajo] Seleccionar   |   [Enter / A] Aceptar   |   [Esc / B] Más tarde";
-                SetButton(BtnUpdate, true, "ACTUALIZAR");
-                SetButton(BtnLater, true, "MÁS TARDE");
-                SetButton(BtnSkip, true, "NO AVISAR DE ESTA VERSIÓN");
+                titleText.text = CoopLoc.T(
+                    "NUEVA VERSIÓN DISPONIBLE",
+                    "NEW VERSION AVAILABLE",
+                    pt: "NOVA VERSÃO DISPONÍVEL",
+                    fr: "NOUVELLE VERSION DISPONIBLE",
+                    de: "NEUE VERSION VERFÜGBAR",
+                    it: "NUOVA VERSIONE DISPONIBILE");
+                bodyText.text = CoopLoc.T(
+                    "Hay una nueva versión de CoopLocal: " + newVersion + "  (tienes la " + local + ").\nSe descargará ahora y se instalará al cerrar el juego.",
+                    "A new version of CoopLocal is available: " + newVersion + "  (you have " + local + ").\nIt will download now and install when you close the game.",
+                    pt: "Há uma nova versão do CoopLocal: " + newVersion + "  (você tem a " + local + ").\nSerá baixada agora e instalada ao fechar o jogo.",
+                    fr: "Une nouvelle version de CoopLocal est disponible : " + newVersion + "  (vous avez la " + local + ").\nElle sera téléchargée maintenant et installée à la fermeture du jeu.",
+                    de: "Eine neue Version von CoopLocal ist verfügbar: " + newVersion + "  (du hast " + local + ").\nSie wird jetzt heruntergeladen und beim Beenden des Spiels installiert.",
+                    it: "È disponibile una nuova versione di CoopLocal: " + newVersion + "  (hai la " + local + ").\nVerrà scaricata ora e installata alla chiusura del gioco.");
+                legendText.text = CoopLoc.T(
+                    "[Arriba/Abajo] Seleccionar   |   [Enter / A] Aceptar   |   [Esc / B] Más tarde",
+                    "[Up/Down] Select   |   [Enter / A] Confirm   |   [Esc / B] Later",
+                    pt: "[Cima/Baixo] Selecionar   |   [Enter / A] Confirmar   |   [Esc / B] Mais tarde",
+                    fr: "[Haut/Bas] Sélectionner   |   [Entrée / A] Confirmer   |   [Échap / B] Plus tard",
+                    de: "[Hoch/Runter] Auswählen   |   [Enter / A] Bestätigen   |   [Esc / B] Später",
+                    it: "[Su/Giù] Seleziona   |   [Invio / A] Conferma   |   [Esc / B] Più tardi");
+                SetButton(BtnUpdate, true, CoopLoc.T("ACTUALIZAR", "UPDATE", pt: "ATUALIZAR", fr: "METTRE À JOUR", de: "AKTUALISIEREN", it: "AGGIORNA"));
+                SetButton(BtnLater, true, CoopLoc.T("MÁS TARDE", "LATER", pt: "MAIS TARDE", fr: "PLUS TARD", de: "SPÄTER", it: "PIÙ TARDI"));
+                SetButton(BtnSkip, true, CoopLoc.T("NO AVISAR DE ESTA VERSIÓN", "SKIP THIS VERSION", pt: "IGNORAR ESTA VERSÃO", fr: "IGNORER CETTE VERSION", de: "DIESE VERSION ÜBERSPRINGEN", it: "SALTA QUESTA VERSIONE"));
                 break;
             case State.Downloading:
-                titleText.text = "ACTUALIZANDO";
-                bodyText.text = "Descargando la versión " + newVersion + "...";
+                titleText.text = CoopLoc.T("ACTUALIZANDO", "UPDATING", pt: "ATUALIZANDO", fr: "MISE À JOUR", de: "AKTUALISIERUNG", it: "AGGIORNAMENTO");
+                bodyText.text = CoopLoc.T(
+                    "Descargando la versión " + newVersion + "...",
+                    "Downloading version " + newVersion + "...",
+                    pt: "Baixando a versão " + newVersion + "...",
+                    fr: "Téléchargement de la version " + newVersion + "...",
+                    de: "Version " + newVersion + " wird heruntergeladen...",
+                    it: "Download della versione " + newVersion + "...");
                 legendText.text = "";
                 for (int i = 0; i < 3; i++) btnObjs[i].SetActive(false);
                 break;
             default:
-                titleText.text = "ACTUALIZACIÓN";
+                titleText.text = CoopLoc.T("ACTUALIZACIÓN", "UPDATE", pt: "ATUALIZAÇÃO", fr: "MISE À JOUR", de: "UPDATE", it: "AGGIORNAMENTO");
                 bodyText.text = noticeText;
-                legendText.text = "[Enter / A] Aceptar";
+                legendText.text = CoopLoc.T("[Enter / A] Aceptar", "[Enter / A] OK", pt: "[Enter / A] Confirmar", fr: "[Entrée / A] OK", de: "[Enter / A] OK", it: "[Invio / A] OK");
                 selected = BtnLater;
                 SetButton(BtnUpdate, false, "");
-                SetButton(BtnLater, true, "ACEPTAR");
+                SetButton(BtnLater, true, CoopLoc.T("ACEPTAR", "OK", pt: "OK", fr: "OK", de: "OK", it: "OK"));
                 SetButton(BtnSkip, false, "");
                 break;
         }

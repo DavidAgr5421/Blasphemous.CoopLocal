@@ -575,12 +575,12 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
         listModel = global::Blasphemous.CoopLocal.MultiPlayer.CoopLocalPlayerSetup.BuildModel(count, 1, true);
         listRequest = new global::Blasphemous.CoopLocal.MultiPlayer.CoopPlayerListRequest
         {
-            Title = "CONFIGURACIÓN DE PARTIDA COOPERATIVA",
-            Subtitle = "Nueva partida   |   Elige cuántos jugadores hay y cómo juega cada uno",
-            StartLabel = "¡COMENZAR PARTIDA!",
-            BackLabel = "VOLVER / CANCELAR",
+            Title = CoopLoc.T("CONFIGURACIÓN DE PARTIDA COOPERATIVA", "CO-OP MATCH CONFIGURATION"),
+            Subtitle = CoopLoc.T("Nueva partida   |   Elige cuántos jugadores hay y cómo juega cada uno", "New game   |   Choose how many players and how each plays"),
+            StartLabel = CoopLoc.T("¡COMENZAR PARTIDA!", "START MATCH!"),
+            BackLabel = CoopLoc.T("VOLVER / CANCELAR", "BACK / CANCEL"),
             Model = listModel,
-            StatusText = () => "Pulsa [ F2 ] para omitir la personalización y comenzar con los controles por defecto.",
+            StatusText = () => CoopLoc.T("Pulsa [ F2 ] para omitir la personalización y comenzar con los controles por defecto.", "Press [ F2 ] to skip customization and start with default controls."),
             OnStart = () => StartLocalPlayerCustomization(false),
             OnBack = CancelAndReturn
         };
@@ -988,36 +988,21 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         bool elemOn = CoopGameConfig.EnableElementalUpgrades;
 
-        string elemLabel = elemOn ? "ACTIVADO" : "DESACTIVADO";
-
-
+        string elemLabel = elemOn ? CoopLoc.T("ACTIVADO", "ENABLED") : CoopLoc.T("DESACTIVADO", "DISABLED");
 
         // Fila 4: Preajuste
-
-        string presetLabel = $"Recomendado ({activePlayers} Jugadores)";
-
+        string presetLabel = CoopLoc.T($"Recomendado ({activePlayers} Jugadores)", $"Recommended ({activePlayers} Players)");
         if (Mathf.Approximately(curEm, 1.0f) && Mathf.Approximately(curHm, 1.0f) && Mathf.Approximately(curBr, 1.0f))
-
         {
-
-            presetLabel = "Modo Clásico Vanilla (1.0x / 1.0x / Sin Resistencia)";
-
+            presetLabel = CoopLoc.T("Modo Clásico Vanilla (1.0x / 1.0x / Sin Resistencia)", "Classic Vanilla Mode (1.0x / 1.0x / No Resistance)");
         }
-
         else if (Mathf.Approximately(curEm, 2.5f) && Mathf.Approximately(curHm, 2.5f) && Mathf.Approximately(curBr, 3.5f))
-
         {
-
-            presetLabel = "Modo Pesadilla (x2.5 Enemigos / x2.5 Vida / x3.5 Jefes)";
-
+            presetLabel = CoopLoc.T("Modo Pesadilla (x2.5 Enemigos / x2.5 Vida / x3.5 Jefes)", "Nightmare Mode (x2.5 Enemies / x2.5 HP / x3.5 Bosses)");
         }
-
         else if (Mathf.Approximately(curEm, 3.0f) && Mathf.Approximately(curHm, 2.0f))
-
         {
-
-            presetLabel = "Caos Total (x3.0 Enemigos / x2.0 Vida)";
-
+            presetLabel = CoopLoc.T("Caos Total (x3.0 Enemigos / x2.0 Vida)", "Total Chaos (x3.0 Enemies / x2.0 HP)");
         }
 
 
@@ -1088,7 +1073,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         enemyDiffStartOutline.effectDistance = isStart ? new Vector2(3f, -3f) : new Vector2(2f, -2f);
 
-        enemyDiffStartText.text = (isStart ? "► " : "") + "¡INICIAR PARTIDA!";
+        enemyDiffStartText.text = (isStart ? "► " : "") + CoopLoc.T("¡INICIAR PARTIDA!", "START MATCH!");
 
 
 
@@ -1096,7 +1081,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         enemyDiffBackOutline.effectDistance = isBack ? new Vector2(3f, -3f) : new Vector2(2f, -2f);
 
-        enemyDiffBackText.text = (isBack ? "► " : "") + "VOLVER A JUGADORES";
+        enemyDiffBackText.text = (isBack ? "► " : "") + CoopLoc.T("VOLVER A JUGADORES", "BACK TO PLAYERS");
 
     }
 

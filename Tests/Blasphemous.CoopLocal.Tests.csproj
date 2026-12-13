@@ -13,9 +13,9 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Lógica pura del mod compilada sin el juego/Unity: se enlazan los archivos, con stubs mínimos (Stubs.cs) para sus dependencias. -->
-    <Compile Include="..\Diagnostics\SwallowedExceptions.cs" Link="Linked\SwallowedExceptions.cs" />
-    <Compile Include="..\Diagnostics\BufferedLogWriter.cs" Link="Linked\BufferedLogWriter.cs" />
-    <Compile Include="..\Input\FrameEdge.cs" Link="Linked\FrameEdge.cs" />
+    <Compile Include="..\Mod\SwallowedExceptions.cs" Link="Linked\SwallowedExceptions.cs" />
+    <Compile Include="..\Mod\BufferedLogWriter.cs" Link="Linked\BufferedLogWriter.cs" />
+    <Compile Include="..\Mod\FrameEdge.cs" Link="Linked\FrameEdge.cs" />
     <Compile Include="..\MultiPlayer\CoopHandshake.cs" Link="Linked\CoopHandshake.cs" />
     <Compile Include="..\MultiPlayer\OnlineLocalPlayers.cs" Link="Linked\OnlineLocalPlayers.cs" />
     <Compile Include="..\MultiPlayer\LocalPlayerListModel.cs" Link="Linked\LocalPlayerListModel.cs" />

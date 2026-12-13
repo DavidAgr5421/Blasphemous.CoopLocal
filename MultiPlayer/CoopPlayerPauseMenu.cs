@@ -56,27 +56,29 @@ public class CoopPlayerPauseMenu : MonoBehaviour
     {
         switch (id)
         {
-            case "resume": return "Reanudar Partida";
-            case "controls": return "Ver y Configurar Controles";
-            case "reset": return "Restablecer Controles por Defecto";
-            case "exit": return "Salir al Menú Principal";
+            case "resume": return CoopLoc.T("Reanudar Partida", "Resume Match");
+            case "controls": return CoopLoc.T("Ver y Configurar Controles", "View & Configure Controls");
+            case "reset": return CoopLoc.T("Restablecer Controles por Defecto", "Reset Controls to Default");
+            case "exit": return CoopLoc.T("Salir al Menú Principal", "Exit to Main Menu");
             case "name":
-                return isEditingName ? $"Nombre: {nameBuffer}_" : $"Nombre: {LocalMain.Name}";
+                return isEditingName
+                    ? CoopLoc.T($"Nombre: {nameBuffer}_", $"Name: {nameBuffer}_")
+                    : CoopLoc.T($"Nombre: {LocalMain.Name}", $"Name: {LocalMain.Name}");
             case "color":
             {
                 int c = Mathf.Clamp(LocalMain.ColorIndex, 0, CoopGameConfig.Palette.Length - 1);
-                return $"Color:  ◄ {CoopGameConfig.Palette[c].Name} ►";
+                return CoopLoc.T($"Color:  ◄ {CoopGameConfig.Palette[c].Name} ►", $"Color:  ◄ {CoopGameConfig.Palette[c].Name} ►");
             }
             case "skin":
-                return $"Aspecto:  ◄ {CoopGameConfig.GetSkinDisplayName(LocalMain.SkinId)} ►";
+                return CoopLoc.T($"Aspecto:  ◄ {CoopGameConfig.GetSkinDisplayName(LocalMain.SkinId)} ►", $"Skin:  ◄ {CoopGameConfig.GetSkinDisplayName(LocalMain.SkinId)} ►");
             case "online":
                 return Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.IsHost
-                    ? "Sala online: ABIERTA  (Enter para cerrarla)"
-                    : "Sala online: CERRADA  (Enter para abrirla)";
+                    ? CoopLoc.T("Sala online: ABIERTA  (Enter para cerrarla)", "Online room: OPEN  (Enter to close)")
+                    : CoopLoc.T("Sala online: CERRADA  (Enter para abrirla)", "Online room: CLOSED  (Enter to open)");
             case "copy":
                 return string.IsNullOrEmpty(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)
-                    ? "Copiar código de sala  (abre la sala primero)"
-                    : "Copiar código de sala  [" + Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode) + "]";
+                    ? CoopLoc.T("Copiar código de sala  (abre la sala primero)", "Copy room code  (open room first)")
+                    : CoopLoc.T("Copiar código de sala  [", "Copy room code  [") + Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode) + "]";
         }
         return id;
     }
@@ -364,7 +366,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         CoopUiStyle.StylePanel(rosterPanelObj);
 
         Text title = RosterText(rosterPanelObj.transform, "Title", new Vector2(0f, 275f), new Vector2(520f, 45f), 24, TextAnchor.MiddleCenter, Color.white);
-        title.text = "JUGADORES EN LA PARTIDA";
+        title.text = CoopLoc.T("JUGADORES EN LA PARTIDA", "PLAYERS IN MATCH");
         CoopUiStyle.StyleTitle(title);
         CoopUiStyle.AddDivider(rosterPanelObj.transform, new Vector2(0f, 235f), 480f);
 
@@ -390,7 +392,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         }
 
         rosterEmptyText = RosterText(rosterPanelObj.transform, "Empty", new Vector2(0f, 0f), new Vector2(500f, 40f), 17, TextAnchor.MiddleCenter, new Color(0.75f, 0.75f, 0.75f, 1f));
-        rosterEmptyText.text = "Esperando datos del anfitrión...";
+        rosterEmptyText.text = CoopLoc.T("Esperando datos del anfitrión...", "Waiting for host data...");
         rosterPanelObj.SetActive(false);
     }
 
@@ -435,11 +437,11 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             rosterPingTexts[i].text = Blasphemous.CoopLocal.MultiPlayer.CoopRosterCodec.PingLabel(e.PingMs);
 
             string role = e.IsHostPc
-                ? (e.Slot == 0 ? "ANFITRIÓN" : "LOCAL - PC ANFITRIÓN")
+                ? (e.Slot == 0 ? CoopLoc.T("ANFITRIÓN", "HOST") : CoopLoc.T("LOCAL - PC ANFITRIÓN", "LOCAL - HOST PC"))
                 : "ONLINE - PC " + (e.PcIndex + 1);
             bool mine = host ? e.IsHostPc : Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsLocalSlot(e.Slot);
             rosterInfoTexts[i].text = Blasphemous.CoopLocal.MultiPlayer.CoopRosterCodec.DeviceLabel(e.Device, e.PadNumber)
-                + "   " + role + (mine ? "   (este PC)" : "");
+                + "   " + role + (mine ? CoopLoc.T("   (este PC)", "   (this PC)") : "");
         }
     }
 
@@ -525,15 +527,16 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             playerName = LocalMain.Name;
             playerColor = CoopGameConfig.Palette[Mathf.Clamp(LocalMain.ColorIndex, 0, CoopGameConfig.Palette.Length - 1)].Color;
         }
-        headerTitleText.text = $"[P{shownSlot + 1} - {playerName}] MENÚ DE OPCIONES";
+        headerTitleText.text = CoopLoc.T($"[P{shownSlot + 1} - {playerName}] MENÚ DE OPCIONES", $"[P{shownSlot + 1} - {playerName}] OPTIONS MENU");
         headerTitleText.color = playerColor;
 
         CoopDeviceType dev = CoopGameConfig.Slots[ActiveSlotIndex].Device;
         string devName = CoopGameConfig.GetDeviceDisplayName(dev);
         string lobbyInfo = !string.IsNullOrEmpty(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)
-            ? $"   |   🌐 Código de Sala: {Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)}"
+            ? CoopLoc.T($"   |   🌐 Código de Sala: {Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)}",
+                        $"   |   🌐 Room Code: {Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)}")
             : "";
-        Blasphemous.CoopLocal.MultiPlayer.CoopCodeLine.SetText(headerDeviceText, $"Dispositivo Actual: {devName}{lobbyInfo}");
+        Blasphemous.CoopLocal.MultiPlayer.CoopCodeLine.SetText(headerDeviceText, CoopLoc.T($"Dispositivo Actual: {devName}{lobbyInfo}", $"Current Device: {devName}{lobbyInfo}"));
         LayoutRoster();
 
         mainViewObj.SetActive(!isInControlsView);
@@ -554,11 +557,11 @@ public class CoopPlayerPauseMenu : MonoBehaviour
                 mainOptionTexts[i].color = isSel ? new Color(1f, 0.90f, 0.40f, 1f) : new Color(0.75f, 0.75f, 0.75f, 1f);
             }
             if (isEditingName)
-                legendText.text = "Escribe tu nombre   |   [Enter] Confirmar   |   [Esc] Cancelar";
+                legendText.text = CoopLoc.T("Escribe tu nombre   |   [Enter] Confirmar   |   [Esc] Cancelar", "Type your name   |   [Enter] Confirm   |   [Esc] Cancel");
             else if (IsClientMenu(ActiveSlotIndex))
-                legendText.text = "[Arriba/Abajo] Navegar   |   [Izq/Der] Cambiar color/aspecto   |   [A / Enter] Seleccionar   |   [B / Esc] Cerrar";
+                legendText.text = CoopLoc.T("[Arriba/Abajo] Navegar   |   [Izq/Der] Cambiar color/aspecto   |   [A / Enter] Seleccionar   |   [B / Esc] Cerrar", "[Up/Down] Navigate   |   [Left/Right] Change color/skin   |   [A / Enter] Select   |   [B / Esc] Close");
             else
-                legendText.text = "[Arriba/Abajo] Navegar   |   [A / Enter] Seleccionar   |   [B / Esc] Cerrar";
+                legendText.text = CoopLoc.T("[Arriba/Abajo] Navegar   |   [A / Enter] Seleccionar   |   [B / Esc] Cerrar", "[Up/Down] Navigate   |   [A / Enter] Select   |   [B / Esc] Close");
         }
         else
         {
@@ -574,7 +577,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
                 if (isListeningForInput && isSel)
                 {
-                    controlValueTexts[i].text = "[PRESIONA UNA TECLA/BOTÓN...]";
+                    controlValueTexts[i].text = CoopLoc.T("[PRESIONA UNA TECLA/BOTÓN...]", "[PRESS A KEY/BUTTON...]");
                     controlValueTexts[i].color = Color.green;
                 }
                 else
@@ -602,11 +605,11 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
             if (isListeningForInput)
             {
-                legendText.text = "Presiona la nueva tecla o botón deseado en tu dispositivo... [ESC / B para cancelar]";
+                legendText.text = CoopLoc.T("Presiona la nueva tecla o botón deseado en tu dispositivo... [ESC / B para cancelar]", "Press the new key or button on your device... [ESC / B to cancel]");
             }
             else
             {
-                legendText.text = "[Arriba/Abajo] Navegar   |   [A / Enter] Reasignar Tecla/Botón   |   [B / Esc] Volver";
+                legendText.text = CoopLoc.T("[Arriba/Abajo] Navegar   |   [A / Enter] Reasignar Tecla/Botón   |   [B / Esc] Volver", "[Up/Down] Navigate   |   [A / Enter] Rebind Key/Button   |   [B / Esc] Back");
             }
         }
     }
@@ -863,7 +866,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
                 {
                     GUIUtility.systemCopyBuffer = code;
                     if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/EquipItem");
-                    if (UIController.instance != null) UIController.instance.ShowPopUp("Código copiado: " + code, string.Empty, 2f, blockPlayer: false);
+                    if (UIController.instance != null) UIController.instance.ShowPopUp(CoopLoc.T("Código copiado: ", "Code copied: ") + code, string.Empty, 2f, blockPlayer: false);
                 }
                 else if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
                 break;
@@ -988,7 +991,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         {
             if (Core.Audio != null) Core.Audio.PlayOneShot(success ? "event:/SFX/UI/EquipItem" : "event:/SFX/UI/ChangeTab");
             if (UIController.instance != null)
-                UIController.instance.ShowPopUp(success ? ("Sala abierta. Código: " + code) : "No se pudo abrir la sala", string.Empty, 3f, blockPlayer: false);
+                UIController.instance.ShowPopUp(success ? (CoopLoc.T("Sala abierta. Código: ", "Room open. Code: ") + code) : CoopLoc.T("No se pudo abrir la sala", "Could not open room"), string.Empty, 3f, blockPlayer: false);
             if (IsOpen) UpdateHeaderAndViews();
         });
     }

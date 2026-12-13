@@ -67,8 +67,10 @@ public class CoopJoinLobbyUI : MonoBehaviour
     private bool cursorVisible = true;
     private readonly CoopMenuNav nav = new CoopMenuNav();
 
-    private const string DefaultLegend = "[Arriba/Abajo] Seleccionar   |   [Izq/Der] Cambiar   |   [Enter / A] Editar / Conectar   |   [Ctrl+V] Pegar   |   [Esc / B] Cancelar";
-    private const string WaitingLegend = "[Esc / B] Salir de la sala";
+    private static string DefaultLegend => CoopLoc.T(
+        "[Arriba/Abajo] Seleccionar   |   [Izq/Der] Cambiar   |   [Enter / A] Editar / Conectar   |   [Ctrl+V] Pegar   |   [Esc / B] Cancelar",
+        "[Up/Down] Select   |   [Left/Right] Change   |   [Enter / A] Edit / Connect   |   [Ctrl+V] Paste   |   [Esc / B] Cancel");
+    private static string WaitingLegend => CoopLoc.T("[Esc / B] Salir de la sala", "[Esc / B] Leave room");
 
     private static readonly Color ErrorColor = new Color(1f, 0.40f, 0.40f, 1f);
     private static readonly Color InfoColor = new Color(0.35f, 0.85f, 1f, 1f);
@@ -296,7 +298,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
         inputCooldown = 0.25f;
         customizeScreen.Hide();
         joinPanelObj.SetActive(true);
-        SetStatus("[ Ingresa el código y presiona CONECTARSE ]", new Color(0.85f, 0.85f, 0.85f, 1f));
+        SetStatus(CoopLoc.T("[ Ingresa el código y presiona CONECTARSE ]", "[ Enter the code and press CONNECT ]"), new Color(0.85f, 0.85f, 0.85f, 1f));
 
         UpdateDisplay();
         rootCanvasObj.SetActive(true);
@@ -314,7 +316,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
     internal static void ShowWaitingForHost()
     {
         if (_instance == null || !IsOpen || _instance.stage != Stage.Waiting) return;
-        _instance.SetStatus("✔ Conectado. Esperando a que el anfitrión inicie la partida...", OkColor);
+        _instance.SetStatus(CoopLoc.T("✔ Conectado. Esperando a que el anfitrión inicie la partida...", "✔ Connected. Waiting for the host to start the match..."), OkColor);
         _instance.inputCooldown = 0.5f;
         _instance.UpdateDisplay();
     }
@@ -323,7 +325,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
     internal static void NotifyRejected(string reason)
     {
         if (_instance == null || !IsOpen) return;
-        _instance.ReturnToForm("❌ " + (string.IsNullOrEmpty(reason) ? "El anfitrión rechazó la conexión." : reason), ErrorColor);
+        _instance.ReturnToForm("❌ " + (string.IsNullOrEmpty(reason) ? CoopLoc.T("El anfitrión rechazó la conexión.", "The host rejected the connection.") : reason), ErrorColor);
     }
 
     /// <summary>Back to the join form (lobby already left by the caller) showing <paramref name="message"/>.</summary>
@@ -528,7 +530,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
             }
             currentRoomCode = clean.ToString();
             Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/EquipItem");
-            SetStatus("✔ ¡Código pegado desde el portapapeles!", Color.green);
+            SetStatus(CoopLoc.T("✔ ¡Código pegado desde el portapapeles!", "✔ Code pasted from clipboard!"), Color.green);
             UpdateDisplay();
         }
     }
@@ -537,12 +539,12 @@ public class CoopJoinLobbyUI : MonoBehaviour
     {
         if (string.IsNullOrEmpty(currentRoomCode) || currentRoomCode.Length < 4)
         {
-            SetStatus("⚠ El código de sala debe contener al menos 4 caracteres.", ErrorColor);
+            SetStatus(CoopLoc.T("⚠ El código de sala debe contener al menos 4 caracteres.", "⚠ Room code must be at least 4 characters."), ErrorColor);
             Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/ChangeTab");
             return;
         }
 
-        SetStatus($"⏳ Conectando con la sala '{CoopCodeFont.Mark(currentRoomCode)}' vía Steam P2P...", InfoColor);
+        SetStatus(CoopLoc.T($"⏳ Conectando con la sala '{CoopCodeFont.Mark(currentRoomCode)}' vía Steam P2P...", $"⏳ Connecting to room '{CoopCodeFont.Mark(currentRoomCode)}' via Steam P2P..."), InfoColor);
         inputCooldown = 0.5f;
         stage = Stage.Connecting;
         UpdateDisplay();
@@ -575,7 +577,9 @@ public class CoopJoinLobbyUI : MonoBehaviour
         if (hostProtocol >= 0 && hostProtocol != CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION)
         {
             CoopLobbyManager.Instance.LeaveLobby();
-            ReturnToForm($"❌ Versión de mod incompatible (anfitrión: v{hostProtocol}, tú: v{CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION}).", ErrorColor);
+            ReturnToForm(CoopLoc.T(
+                $"❌ Versión de mod incompatible (anfitrión: v{hostProtocol}, tú: v{CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION}).",
+                $"❌ Incompatible mod version (host: v{hostProtocol}, you: v{CoopNetworkProtocol.CURRENT_PROTOCOL_VERSION})."), ErrorColor);
             return;
         }
 
@@ -600,7 +604,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
     private void OnCustomizationCancelled()
     {
         CoopLobbyManager.Instance.LeaveLobby();
-        ReturnToForm("Has salido de la sala.", new Color(0.85f, 0.85f, 0.85f, 1f));
+        ReturnToForm(CoopLoc.T("Has salido de la sala.", "You left the room."), new Color(0.85f, 0.85f, 0.85f, 1f));
     }
 
     /// <summary>Every local player confirmed: store the choices and send the handshake with the final values.</summary>
@@ -608,7 +612,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
     {
         if (!CoopNetworkManager.IsOnlineClient)
         {
-            ReturnToForm("❌ Se perdió la conexión con la sala.", ErrorColor);
+            ReturnToForm(CoopLoc.T("❌ Se perdió la conexión con la sala.", "❌ Lost connection to the room."), ErrorColor);
             return;
         }
 
@@ -624,7 +628,7 @@ public class CoopJoinLobbyUI : MonoBehaviour
         joinPanelObj.SetActive(true);
         selectedRowIndex = ConnectRow;
         inputCooldown = 0.4f;
-        SetStatus("⏳ Enviando tus jugadores al anfitrión...", InfoColor);
+        SetStatus(CoopLoc.T("⏳ Enviando tus jugadores al anfitrión...", "⏳ Sending your players to the host..."), InfoColor);
         UpdateDisplay();
 
         CoopNetworkManager.Instance.SendHandshakeRequest();
@@ -633,6 +637,11 @@ public class CoopJoinLobbyUI : MonoBehaviour
 
     private void UpdateDisplay()
     {
+        headerTitleText.text = CoopLoc.T("UNIRSE A SALA CO-OP (STEAM P2P)", "JOIN CO-OP ROOM (STEAM P2P)");
+        headerSubtitleText.text = CoopLoc.T(
+            "Introduce el Código de Sala proporcionado por el Anfitrión para entrar en su mundo",
+            "Enter the Room Code provided by the Host to join their world");
+
         bool locked = stage != Stage.Form;
         Color lockedColor = new Color(0.45f, 0.45f, 0.45f, 1f);
 
@@ -640,8 +649,12 @@ public class CoopJoinLobbyUI : MonoBehaviour
         bool isSel0 = !locked && selectedRowIndex == RowCode;
         string codeCursor = (isEditingCode && cursorVisible) ? "|" : "";
         string displayCode = string.IsNullOrEmpty(currentRoomCode)
-            ? (isEditingCode ? $"[ Escribe el código...{codeCursor} ]" : (isSel0 ? "[ Pulsa Enter para escribir ]" : "[ Sin código ]"))
-            : (isEditingCode ? $"[  {CoopCodeFont.Mark(currentRoomCode + codeCursor)}  ] (Enter = listo)" : $"[  {CoopCodeFont.Mark(currentRoomCode)}  ]");
+            ? (isEditingCode
+                ? CoopLoc.T($"[ Escribe el código...{codeCursor} ]", $"[ Type code...{codeCursor} ]")
+                : (isSel0 ? CoopLoc.T("[ Pulsa Enter para escribir ]", "[ Press Enter to type ]") : CoopLoc.T("[ Sin código ]", "[ No code ]")))
+            : (isEditingCode
+                ? $"[  {CoopCodeFont.Mark(currentRoomCode + codeCursor)}  ] ({CoopLoc.T("Enter = listo", "Enter = done")})"
+                : $"[  {CoopCodeFont.Mark(currentRoomCode)}  ]");
         CoopCodeLine.SetText(roomCodeValueText, displayCode);
         roomCodeValueText.color = locked ? lockedColor : (isSel0 ? new Color(1f, 0.95f, 0.35f, 1f) : new Color(0.85f, 0.85f, 0.85f, 1f));
 
@@ -656,9 +669,9 @@ public class CoopJoinLobbyUI : MonoBehaviour
         connectButtonText.color = isSelC ? Color.yellow : Color.white;
         switch (stage)
         {
-            case Stage.Connecting: connectButtonText.text = "CONECTANDO..."; break;
-            case Stage.Waiting: connectButtonText.text = "EN LA SALA (ESPERANDO AL ANFITRIÓN)"; break;
-            default: connectButtonText.text = "CONECTARSE (ENTER)"; break;
+            case Stage.Connecting: connectButtonText.text = CoopLoc.T("CONECTANDO...", "CONNECTING..."); break;
+            case Stage.Waiting: connectButtonText.text = CoopLoc.T("EN LA SALA (ESPERANDO AL ANFITRIÓN)", "IN ROOM (WAITING FOR HOST)"); break;
+            default: connectButtonText.text = CoopLoc.T("CONECTARSE (ENTER)", "CONNECT (ENTER)"); break;
         }
         legendText.text = locked ? WaitingLegend : DefaultLegend;
     }

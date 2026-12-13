@@ -152,10 +152,10 @@ public class CoopMatchConfigUI : MonoBehaviour
 
             listRequest = new CoopPlayerListRequest
             {
-                Title = "CONFIGURACIÓN DE PARTIDA GUARDADA",
+                Title = CoopLoc.T("CONFIGURACIÓN DE PARTIDA GUARDADA", "SAVED MATCH CONFIGURATION"),
                 Subtitle = BuildHeaderInfo(),
-                StartLabel = "COMENZAR PARTIDA",
-                BackLabel = "VOLVER",
+                StartLabel = CoopLoc.T("COMENZAR PARTIDA", "START MATCH"),
+                BackLabel = CoopLoc.T("VOLVER", "BACK"),
                 Model = model,
                 StatusText = RoomCodeStatus,
                 OnTick = HandleExtraKeys,
@@ -230,8 +230,8 @@ public class CoopMatchConfigUI : MonoBehaviour
         if (!ModelHasOnline()) return "";
         string code = CoopLobbyManager.ActiveRoomCode;
         return string.IsNullOrEmpty(code)
-            ? "Código de sala: generando..."
-            : "Código de sala: " + CoopCodeFont.Mark(code) + "    [C] Copiar";
+            ? CoopLoc.T("Código de sala: generando...", "Room code: generating...")
+            : CoopLoc.T("Código de sala: ", "Room code: ") + CoopCodeFont.Mark(code) + CoopLoc.T("    [C] Copiar", "    [C] Copy");
     }
 
     private static readonly System.Reflection.FieldInfo ZoneTextField = Reflect.Field(typeof(SaveSlot), "ZoneText");
@@ -239,7 +239,7 @@ public class CoopMatchConfigUI : MonoBehaviour
 
     private string BuildHeaderInfo()
     {
-        string zoneStr = "Desconocido";
+        string zoneStr = CoopLoc.T("Desconocido", "Unknown");
         string tearsStr = "0";
 
         try
@@ -260,7 +260,9 @@ public class CoopMatchConfigUI : MonoBehaviour
             Debug.LogWarning($"[CoopMatchConfigUI] Error leyendo info de ranura: {ex.Message}");
         }
 
-        return $"RANURA {currentSlotIndex + 1}   |   ZONA: {zoneStr}   |   LÁGRIMAS: {tearsStr}";
+        return CoopLoc.T(
+            $"RANURA {currentSlotIndex + 1}   |   ZONA: {zoneStr}   |   LÁGRIMAS: {tearsStr}",
+            $"SLOT {currentSlotIndex + 1}   |   ZONE: {zoneStr}   |   TEARS: {tearsStr}");
     }
 
     private void Update()
@@ -307,7 +309,7 @@ public class CoopMatchConfigUI : MonoBehaviour
         if (!string.IsNullOrEmpty(code))
         {
             GUIUtility.systemCopyBuffer = code;
-            copyFeedback = "✔ ¡Código copiado!";
+            copyFeedback = CoopLoc.T("✔ ¡Código copiado!", "✔ Code copied!");
             feedbackTimer = 2.5f;
             Framework.Managers.Core.Audio?.PlayOneShot("event:/SFX/UI/EquipItem");
         }
