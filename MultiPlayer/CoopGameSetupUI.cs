@@ -573,6 +573,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
         if (listScreen == null) return;
         int count = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4) : 1;
         listModel = global::Blasphemous.CoopLocal.MultiPlayer.CoopLocalPlayerSetup.BuildModel(count, 1, true);
+        for (int i = 0; i < listModel.Count; i++) listModel[i].JoystickKey = "";
         listRequest = new global::Blasphemous.CoopLocal.MultiPlayer.CoopPlayerListRequest
         {
             Title = CoopLoc.T("CONFIGURACIÓN DE PARTIDA COOPERATIVA", "CO-OP MATCH CONFIGURATION"),

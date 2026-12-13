@@ -182,7 +182,8 @@ internal static class Player2Input
             CoopGameConfig.Slots[ActiveKeyboardPlayerIndex].JoystickKey = "";
         }
 
-        // Make sure no non-keyboard local slot is left without a gamepad (or shares one).
+        // Make sure oldHolder isn't left without a gamepad when it previously held the keyboard,
+        // without assigning gamepads to intentionally skipped (Unassigned) slots.
         bool[] padUsed = new bool[4];
         for (int i = 0; i < 4; i++)
         {
@@ -194,16 +195,14 @@ internal static class Player2Input
                 else padUsed[padIdx] = true;
             }
         }
-        for (int i = 0; i < 4; i++)
+        if (oldHolder >= 0 && CoopGameConfig.Slots[oldHolder].Device == CoopDeviceType.Unassigned)
         {
-            CoopDeviceType d = CoopGameConfig.Slots[i].Device;
-            if (d != CoopDeviceType.Unassigned) continue;
             for (int g = 0; g < 4; g++)
             {
                 if (!padUsed[g])
                 {
                     padUsed[g] = true;
-                    CoopGameConfig.Slots[i].Device = (CoopDeviceType)((int)CoopDeviceType.Gamepad1 + g);
+                    CoopGameConfig.Slots[oldHolder].Device = (CoopDeviceType)((int)CoopDeviceType.Gamepad1 + g);
                     break;
                 }
             }
@@ -388,17 +387,21 @@ internal static class Player2Input
         if (slotIndex == ActiveKeyboardPlayerIndex)
         {
             KeyCode k = CoopControlsConfig.GetBindings(slotIndex).KeyPause;
-            return Input.GetKeyDown(k != KeyCode.None ? k : KeyCode.Escape);
+            return Input.GetKeyDown((k != KeyCode.None && k != KeyCode.Escape) ? k : KeyCode.Tab);
         }
         var pad = Player2Pad.GetPadForSlot(slotIndex);
         if (pad != null)
         {
+            if (Player2Pad.GetHostMenuDown(pad)) return true;
             string mapped = CoopControlsConfig.GetBindings(slotIndex).PadPause;
-            if (!string.IsNullOrEmpty(mapped))
+            if (!string.IsNullOrEmpty(mapped)
+                && !string.Equals(mapped, "Start", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(mapped, "Options", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(mapped, "Menu Button", StringComparison.OrdinalIgnoreCase))
             {
                 if (Player2Pad.GetButtonDownMapped(pad, mapped)) return true;
             }
-            return Player2Pad.GetStartDown(pad);
+            return false;
         }
         return false;
     }
@@ -493,20 +496,32 @@ internal static class Player2Input
 
     private static bool everTicked;
 
-    /// <summary>Menú de sala del anfitrión (P1): Tab en teclado, Start+Back en mando. Se evalúa cada fotograma desde CoopInputEdgePump
-    /// (Tick() solo corre si existe un invitado, y el anfitrión en solitario también necesita abrir la sala).</summary>
+    /// <summary>Menú de sala/pausa del mod: Tab para el dueño del teclado, R3 / Start+Back en mando para P1.</summary>
     internal static void HostMenuHotkey()
     {
         if (CoopPlayerPauseMenu.IsOpen || PrieDieuCoopSync.IsKneeling || CoopGameSetupUI.IsOpen || HudLayoutDebugEditor.IsOpen
             || CoopDebugMenu.IsOpen || Combat.BossDebugTeleportManager.IsMenuOpen || CoopJoinLobbyUI.IsOpen) return;
         if (Gameplay.UI.UIController.instance != null && Gameplay.UI.UIController.instance.IsShowingMenu) return;
         if (Framework.Managers.Core.Logic == null || Framework.Managers.Core.Logic.Penitent == null) return;
-        // Esc also opens the host menu when P1 plays on a gamepad: the keyboard is then free (vanilla pause is not bound to it).
-        bool escForPadHost = Input.GetKeyDown(KeyCode.Escape) && CoopGameConfig.Slots[0].Device != CoopDeviceType.Keyboard;
-        bool pressed = Input.GetKeyDown(KeyCode.Tab) || escForPadHost || Player2Pad.GetHostMenuDown(Player2Pad.P1Pad);
-        // Only during a match: never on the main menu / save-slot screen, while a level loads or in a cinematic.
-        if (pressed && CoopGameplayState.IsInMatch())
+        if (!CoopGameplayState.IsInMatch()) return;
+
+        if (Input.GetKeyDown(KeyCode.Tab))
+        {
+            if (!CoopGameConfig.IsCoopEnabled)
+            {
+                CoopPlayerPauseMenu.OpenMenu(0);
+            }
+            else if (ActiveKeyboardPlayerIndex >= 0 && ActiveKeyboardPlayerIndex < 4 && !CoopGameConfig.IsRemoteSlot(ActiveKeyboardPlayerIndex))
+            {
+                CoopPlayerPauseMenu.OpenMenu(ActiveKeyboardPlayerIndex);
+            }
+            return;
+        }
+
+        if (CoopGameConfig.Slots[0].Device != CoopDeviceType.Keyboard && Player2Pad.GetHostMenuDown(Player2Pad.P1Pad))
+        {
             CoopPlayerPauseMenu.OpenMenu(0);
+        }
     }
 
     // Checked every frame from PlatformCharacterInput_Update_Patch (already runs every frame for
@@ -520,7 +535,7 @@ internal static class Player2Input
         if (!everTicked)
         {
             everTicked = true;
-            int initialKb = 0;
+            int initialKb = -1;
             for (int i = 0; i < 4; i++)
             {
                 if (CoopGameConfig.Slots[i].Device == CoopDeviceType.Keyboard)
@@ -529,7 +544,16 @@ internal static class Player2Input
                     break;
                 }
             }
-            ApplyKeyboardPlayer(initialKb);
+            if (initialKb >= 0)
+            {
+                ApplyKeyboardPlayer(initialKb);
+            }
+            else
+            {
+                ActiveKeyboardPlayerIndex = -1;
+                Mode = Player2InputMode.Gamepad;
+                ApplyExclusiveDevices();
+            }
         }
 
         if (Input.GetKeyDown(ToggleKey) && !Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient)
@@ -739,9 +763,13 @@ internal static class Player2Input
             Rewired.Joystick pad = (drivingPlayer > 0)
                 ? Player2Pad.GetPadForSlot(drivingPlayer)
                 : Player2Pad.P1Pad;
-            if (pad != null && !p1Rewired.controllers.ContainsController(pad))
+            if (pad != null)
             {
-                p1Rewired.controllers.AddController(pad, false);
+                pad.enabled = true;
+                if (!p1Rewired.controllers.ContainsController(pad))
+                {
+                    p1Rewired.controllers.AddController(pad, false);
+                }
             }
         }
     }

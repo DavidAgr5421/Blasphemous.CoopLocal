@@ -39,7 +39,7 @@ public class PlayerControlBindings
     public KeyCode KeyHeal = KeyCode.R;
     public KeyCode KeyInteract = KeyCode.E;
     public KeyCode KeyPrayer = KeyCode.Q;
-    public KeyCode KeyPause = KeyCode.Escape;
+    public KeyCode KeyPause = KeyCode.Tab;
     public KeyCode KeyMenu = KeyCode.I;
     public KeyCode KeyRange = KeyCode.U;
 
@@ -51,7 +51,7 @@ public class PlayerControlBindings
     public string PadHeal = "Right Bumper";
     public string PadInteract = "Y Button";
     public string PadPrayer = "Left Trigger";
-    public string PadPause = "Start";
+    public string PadPause = "Right Stick Button";
     public string PadMenu = "Back";
     public string PadRange = "B Button";
 
@@ -277,6 +277,7 @@ public static class CoopControlsConfig
                 if (loaded != null && loaded.Slots != null)
                 {
                     _data = loaded;
+                    MigrateLoadedBindings();
                     return;
                 }
             }
@@ -296,6 +297,7 @@ public static class CoopControlsConfig
                 if (loaded != null && loaded.Slots != null)
                 {
                     _data = loaded;
+                    MigrateLoadedBindings();
                     return;
                 }
             }
@@ -306,6 +308,20 @@ public static class CoopControlsConfig
         for (int i = 0; i < 4; i++)
         {
             _data.Slots[i] = new PlayerControlBindings();
+        }
+    }
+
+    /// <summary>Esc is reserved for vanilla Blasphemous (cutscene skip / vanilla pause); migrate old saved Esc/Start mod-menu bindings.</summary>
+    private static void MigrateLoadedBindings()
+    {
+        if (_data == null || _data.Slots == null) return;
+        foreach (var kv in _data.Slots)
+        {
+            if (kv.Value == null) continue;
+            if (kv.Value.KeyPause == KeyCode.Escape)
+                kv.Value.KeyPause = KeyCode.Tab;
+            if (string.Equals(kv.Value.PadPause, "Start", StringComparison.OrdinalIgnoreCase))
+                kv.Value.PadPause = "Right Stick Button";
         }
     }
 

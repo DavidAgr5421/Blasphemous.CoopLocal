@@ -15,6 +15,7 @@ internal static class CoopLocalPlayerSetup
         {
             case CoopDeviceType.Keyboard: return LocalPlayerMode.Keyboard;
             case CoopDeviceType.RemoteSteam: return LocalPlayerMode.Online;
+            case CoopDeviceType.Unassigned: return LocalPlayerMode.Skip;
             default: return LocalPlayerMode.Controller;
         }
     }
@@ -27,9 +28,9 @@ internal static class CoopLocalPlayerSetup
     }
 
     /// <summary>List with the first <paramref name="count"/> slots as rows.</summary>
-    internal static LocalPlayerListModel BuildModel(int count, int minPlayers, bool allowOnline)
+    internal static LocalPlayerListModel BuildModel(int count, int minPlayers, bool allowOnline, bool allowSkip = false)
     {
-        LocalPlayerListModel model = new LocalPlayerListModel(minPlayers, allowOnline);
+        LocalPlayerListModel model = new LocalPlayerListModel(minPlayers, allowOnline, allowSkip);
         count = Math.Max(1, Math.Min(count, LocalPlayerListModel.MaxPlayers));
         for (int i = 0; i < count; i++)
             model.AddRaw(ModeOf(CoopGameConfig.Slots[i]), KeyOf(CoopGameConfig.Slots[i]));
@@ -76,6 +77,11 @@ internal static class CoopLocalPlayerSetup
                 case LocalPlayerMode.Controller:
                     cfg.Device = (CoopDeviceType)((int)CoopDeviceType.Gamepad1 + pads[i]);
                     cfg.JoystickKey = model[i].JoystickKey ?? "";
+                    cfg.IsOnlineConnected = false;
+                    break;
+                case LocalPlayerMode.Skip:
+                    cfg.Device = CoopDeviceType.Unassigned;
+                    cfg.JoystickKey = "";
                     cfg.IsOnlineConnected = false;
                     break;
                 default:

@@ -521,10 +521,11 @@ internal static class Player2Pad
     internal static bool ParryDown => GetParryDown(Pad);
     internal static bool HealDown => GetHealDown(Pad);
     internal static bool InteractDown => GetInteractDown(Pad);
-    /// <summary>Menú de sala del anfitrión (P1) con mando: Start + Back a la vez (no choca con la pausa vanilla de Start).</summary>
+    /// <summary>Menú de sala del anfitrión (P1) con mando: R3 (stick derecho) o Start + Back a la vez (no choca con la pausa vanilla de Start).</summary>
     internal static bool GetHostMenuDown(Rewired.Joystick pad)
     {
         if (pad == null) return false;
+        if (ButtonDown(pad, "Right Stick Button", "Right Stick Click", "R3", "Right Thumb", "Button 9")) return true;
         return (ButtonDown(pad, "Start", "Options", "Menu Button") && ButtonHeld(pad, "Back", "Select", "Share", "View"))
             || (ButtonDown(pad, "Back", "Select", "Share", "View") && ButtonHeld(pad, "Start", "Options", "Menu Button"));
     }
@@ -541,7 +542,9 @@ internal static class Player2Pad
                 if (GetButtonDownMapped(pad, mapped)) return true;
             }
         }
-        return ButtonDown(pad, "Back", "Select", "View", "Share", "Touchpad Button", "TouchpadButton", "Touchpad", "Menu", "Menu Button", "Start", "Options");
+        bool backPressed = !GetStartHeld(pad) && ButtonDown(pad, "Back", "Select", "View", "Share", "Touchpad Button", "TouchpadButton", "Touchpad", "Menu", "Menu Button");
+        bool startPressed = !ButtonHeld(pad, "Back", "Select", "View", "Share") && GetStartDown(pad);
+        return backPressed || startPressed;
     }
     internal static bool GetMenuHeld(Rewired.Joystick pad, int slotIndex = -1)
     {
@@ -554,7 +557,9 @@ internal static class Player2Pad
                 if (GetButtonHeldMapped(pad, mapped)) return true;
             }
         }
-        return ButtonHeld(pad, "Back", "Select", "View", "Share", "Touchpad Button", "TouchpadButton", "Touchpad", "Menu", "Menu Button", "Start", "Options");
+        bool backHeld = !GetStartHeld(pad) && ButtonHeld(pad, "Back", "Select", "View", "Share", "Touchpad Button", "TouchpadButton", "Touchpad", "Menu", "Menu Button");
+        bool startHeld = !ButtonHeld(pad, "Back", "Select", "View", "Share") && GetStartHeld(pad);
+        return backHeld || startHeld;
     }
     internal static bool GetButtonDownMapped(Rewired.Joystick pad, string mapped)
     {
@@ -656,7 +661,7 @@ internal static class Player2Pad
     private static int ResolveButtonId(Rewired.Joystick pad, string[] candidateNames)
     {
         if (pad == null) return -1;
-        string cacheKey = $"{pad.id}_{candidateNames[0]}";
+        string cacheKey = $"{pad.id}_{string.Join("|", candidateNames)}";
         int cached;
         if (resolvedButtonIds.TryGetValue(cacheKey, out cached)) return cached;
 

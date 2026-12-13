@@ -208,16 +208,9 @@ internal static class SelectSaveSlots_OnAcceptSlots_CoopSetup_Patch
 
                 Action backToSlots = () => CoopGameSetupPatches.RestoreSaveSlotsMenu(instance, capturedSlot);
 
-                CoopPrematchChoiceUI.Show(
-                    onContinue: () =>
-                    {
-                        // Saved configuration as is: a saved gamepad that is no longer connected falls back to the automatic assignment
-                        // (logged once by Player2Pad.GetPadForSlot).
-                        LogSavedGamepadBindings();
-                        playSavedMatch();
-                    },
-                    onEdit: () => CoopMatchConfigUI.Show(slotIndex: capturedSlot, slot: targetSlot, onPlay: playSavedMatch, onCancel: backToSlots),
-                    onCancel: backToSlots);
+                // Always open the match player-list / controller setup dialog before starting a saved co-op match
+                // so players can choose keyboard/controller/online or skip an absent player every run.
+                CoopMatchConfigUI.Show(slotIndex: capturedSlot, slot: targetSlot, onPlay: playSavedMatch, onCancel: backToSlots);
             }
             return false;
         }

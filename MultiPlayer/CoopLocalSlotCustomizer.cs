@@ -13,13 +13,14 @@ namespace Blasphemous.CoopLocal.MultiPlayer;
 /// </summary>
 internal static class CoopLocalSlotCustomizer
 {
-    /// <summary>Indices of the active local (non-online) players among the first <paramref name="activeCount"/> slots.</summary>
+    /// <summary>Indices of the active local (non-online, non-skipped) players among the first <paramref name="activeCount"/> slots.</summary>
     internal static int[] LocalSlots(int activeCount)
     {
         List<int> result = new List<int>();
         for (int i = 0; i < Math.Min(activeCount, CoopGameConfig.Slots.Length); i++)
         {
-            if (!CoopGameConfig.IsRemoteSlot(i)) result.Add(i);
+            if (!CoopGameConfig.IsRemoteSlot(i) && CoopGameConfig.Slots[i].Device != CoopDeviceType.Unassigned)
+                result.Add(i);
         }
         return result.ToArray();
     }
@@ -116,7 +117,7 @@ internal static class CoopLocalSlotCustomizer
             for (int i = 0; i < CoopGameConfig.Slots.Length; i++)
             {
                 bool edited = Array.IndexOf(pageSlots, i) >= 0;
-                if (!edited && (i >= activeCount || CoopGameConfig.IsRemoteSlot(i))) continue;
+                if (!edited && (i >= activeCount || CoopGameConfig.IsRemoteSlot(i) || CoopGameConfig.Slots[i].Device == CoopDeviceType.Unassigned)) continue;
                 groupSlots.Add(i);
                 model.AddRaw(CoopLocalPlayerSetup.ModeOf(CoopGameConfig.Slots[i]), CoopLocalPlayerSetup.KeyOf(CoopGameConfig.Slots[i]));
             }
@@ -132,7 +133,7 @@ internal static class CoopLocalSlotCustomizer
             int g = GroupIndex(page);
             if (g < 0) return "";
             LocalPlayerEntry e = model[g];
-            return e.Mode == LocalPlayerMode.Keyboard ? "Teclado" : CoopPlayerListScreen.ControllerLabel(e.JoystickKey);
+            return e.Mode == LocalPlayerMode.Keyboard ? CoopLoc.T("Teclado", "Keyboard") : CoopPlayerListScreen.ControllerLabel(e.JoystickKey);
         }
 
         // The control type is chosen in the player list, never cycled on the page
@@ -155,8 +156,8 @@ internal static class CoopLocalSlotCustomizer
             int g = GroupIndex(page);
             int result = g < 0 ? -2 : model.TryBind(g, joystickKey);
             if (result == -1) return null;
-            if (result >= 0) return "Ese mando ya está asignado al Jugador " + (groupSlots[result] + 1);
-            return "Mando no válido";
+            if (result >= 0) return CoopLoc.T("Ese mando ya está asignado al Jugador ", "That gamepad is already assigned to Player ") + (groupSlots[result] + 1);
+            return CoopLoc.T("Mando no válido", "Invalid gamepad");
         }
 
         /// <summary>Writes device codes and bound gamepads of every group slot (pad slots follow the connected gamepad order when free).</summary>

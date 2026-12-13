@@ -323,6 +323,7 @@ internal sealed class CoopPlayerListScreen
         {
             case LocalPlayerMode.Keyboard: return CoopLoc.T("Teclado", "Keyboard", pt: "Teclado", fr: "Clavier", de: "Tastatur", it: "Tastiera");
             case LocalPlayerMode.Online: return CoopLoc.T("En línea (Steam)", "Online (Steam)", pt: "Online (Steam)", fr: "En ligne (Steam)", de: "Online (Steam)", it: "Online (Steam)");
+            case LocalPlayerMode.Skip: return CoopLoc.T("Saltar (no juega)", "Skip (not playing)", pt: "Pular (não joga)", fr: "Passer (absent)", de: "Überspringen (spielt nicht)", it: "Salta (non gioca)");
             default: return ControllerLabel(e.JoystickKey);
         }
     }
@@ -359,7 +360,7 @@ internal sealed class CoopPlayerListScreen
 
             string mode = ModeLabel(e);
             rowModes[i].text = sel ? "◄  " + mode + "  ►" : mode;
-            rowModes[i].color = sel ? SelectedColor : Color.white;
+            rowModes[i].color = sel ? SelectedColor : (e.Mode == LocalPlayerMode.Skip ? new Color(0.55f, 0.55f, 0.55f, 1f) : Color.white);
 
             bool controller = e.Mode == LocalPlayerMode.Controller;
             rowIcons[i].gameObject.SetActive(controller);

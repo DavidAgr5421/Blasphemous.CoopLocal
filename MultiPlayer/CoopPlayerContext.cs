@@ -326,6 +326,7 @@ internal static class CoopPlayers
             LogGuestHudStateOnChange();
         }
 
+        bool anyHudRecreated = false;
         foreach (CoopPlayerContext ctx in ActiveGuests)
         {
             int i = ctx.Index;
@@ -345,12 +346,58 @@ internal static class CoopPlayers
             {
                 DashParryDebugLog.Log($"[CoopHud] {ctx.Tag}: barras de vida/fervor creadas (reintento).");
                 guestHudDeferred[i] = false;
+                anyHudRecreated = true;
             }
             else if (!guestHudDeferred[i])
             {
                 DashParryDebugLog.Log($"[CoopHud] {ctx.Tag}: creación de barras aplazada (vida vanilla o penitente aún no listos).");
                 guestHudDeferred[i] = true;
             }
+        }
+
+        if (!CoopGameConfig.IsHudLayout3Plus)
+        {
+            CoopPlayerContext purgeGuest = CoopLocal.Player2 != null ? Get(1) : null;
+            if (purgeGuest == null || purgeGuest.Penitent == null)
+            {
+                foreach (CoopPlayerContext ctx in ActiveGuests)
+                {
+                    if (ctx.Penitent != null) { purgeGuest = ctx; break; }
+                }
+            }
+            if (purgeGuest != null && purgeGuest.Penitent != null && (Player2PurgePoints.CloneRect == null || Player2PurgePoints.IconRect == null))
+            {
+                Player2PurgePoints.DataSlot = purgeGuest.Index;
+                Player2PurgePoints.EnsureCreated(purgeGuest.Penitent);
+                if (Player2PurgePoints.CloneRect != null)
+                {
+                    DashParryDebugLog.Log($"[CoopHud] {purgeGuest.Tag}: HUD de monedas recreado (reintento).");
+                    anyHudRecreated = true;
+                }
+            }
+        }
+        else
+        {
+            int activeCount = Mathf.Clamp(CoopGameConfig.PlayerCount, 3, 4);
+            bool purgeMissing = false;
+            for (int i = 0; i < activeCount; i++)
+            {
+                if (CoopGameConfig.Slots[i].IsActiveInGame && CoopPurgeHUD.GetSlotRect(i) == null)
+                {
+                    purgeMissing = true;
+                    break;
+                }
+            }
+            if (purgeMissing)
+            {
+                CoopPurgeHUD.EnsureCreatedAll();
+                anyHudRecreated = true;
+            }
+        }
+
+        if (anyHudRecreated)
+        {
+            Player2HudFadeSync.ApplyCurrentFadeState();
         }
     }
 }

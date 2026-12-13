@@ -10,7 +10,9 @@ public enum LocalPlayerMode
     /// <summary>A physical gamepad, identified by <see cref="LocalPlayerEntry.JoystickKey"/> once the player pressed a button on it.</summary>
     Controller = 1,
     /// <summary>A remote Steam player (host only): the guest picks name and skin when joining.</summary>
-    Online = 2
+    Online = 2,
+    /// <summary>An absent player skipped for this run without deleting their saved character.</summary>
+    Skip = 3
 }
 
 public sealed class LocalPlayerEntry
@@ -34,11 +36,18 @@ public sealed class LocalPlayerListModel
 
     public int MinPlayers { get; private set; }
     public bool AllowOnline { get; private set; }
+    public bool AllowSkip { get; private set; }
 
     public LocalPlayerListModel(int minPlayers, bool allowOnline)
+        : this(minPlayers, allowOnline, false)
+    {
+    }
+
+    public LocalPlayerListModel(int minPlayers, bool allowOnline, bool allowSkip)
     {
         MinPlayers = Math.Max(1, Math.Min(minPlayers, MaxPlayers));
         AllowOnline = allowOnline;
+        AllowSkip = allowSkip;
     }
 
     public int Count { get { return entries.Count; } }
@@ -46,13 +55,14 @@ public sealed class LocalPlayerListModel
     public bool CanAdd { get { return entries.Count < MaxPlayers; } }
     public bool CanRemove { get { return entries.Count > MinPlayers; } }
 
-    /// <summary>Number of rows that are not online players.</summary>
+    /// <summary>Number of rows that are active local players (not online and not skipped).</summary>
     public int LocalCount
     {
         get
         {
             int n = 0;
-            for (int i = 0; i < entries.Count; i++) if (entries[i].Mode != LocalPlayerMode.Online) n++;
+            for (int i = 0; i < entries.Count; i++)
+                if (entries[i].Mode != LocalPlayerMode.Online && entries[i].Mode != LocalPlayerMode.Skip) n++;
             return n;
         }
     }
@@ -79,9 +89,12 @@ public sealed class LocalPlayerListModel
     /// <summary>Re-establishes the invariants: an online first row is local, at most one keyboard, one keyboard owner among 2+ local players.</summary>
     public void Normalize()
     {
-        if (entries.Count > 0 && entries[0].Mode == LocalPlayerMode.Online) entries[0].Mode = LocalPlayerMode.Controller;
+        if (entries.Count > 0 && (entries[0].Mode == LocalPlayerMode.Online || entries[0].Mode == LocalPlayerMode.Skip))
+            entries[0].Mode = LocalPlayerMode.Controller;
         if (!AllowOnline)
             for (int i = 0; i < entries.Count; i++) if (entries[i].Mode == LocalPlayerMode.Online) entries[i].Mode = LocalPlayerMode.Controller;
+        if (!AllowSkip)
+            for (int i = 0; i < entries.Count; i++) if (entries[i].Mode == LocalPlayerMode.Skip) entries[i].Mode = LocalPlayerMode.Controller;
 
         bool seen = false;
         for (int i = 0; i < entries.Count; i++)
@@ -117,7 +130,11 @@ public sealed class LocalPlayerListModel
         for (int k = 1; k <= entries.Count; k++)
         {
             int i = ((after + k) % entries.Count + entries.Count) % entries.Count;
-            if (entries[i].Mode != LocalPlayerMode.Online) { entries[i].Mode = LocalPlayerMode.Keyboard; return; }
+            if (entries[i].Mode != LocalPlayerMode.Online && entries[i].Mode != LocalPlayerMode.Skip)
+            {
+                entries[i].Mode = LocalPlayerMode.Keyboard;
+                return;
+            }
         }
     }
 
@@ -139,12 +156,14 @@ public sealed class LocalPlayerListModel
         return true;
     }
 
-    /// <summary>Modes the row can take (Online only for rows after the first, and only when allowed).</summary>
+    /// <summary>Modes the row can take (Online/Skip only for rows after the first, and only when allowed).</summary>
     public LocalPlayerMode[] ModesFor(int index)
     {
-        if (AllowOnline && index > 0)
-            return new[] { LocalPlayerMode.Keyboard, LocalPlayerMode.Controller, LocalPlayerMode.Online };
-        return new[] { LocalPlayerMode.Keyboard, LocalPlayerMode.Controller };
+        if (index <= 0) return new[] { LocalPlayerMode.Keyboard, LocalPlayerMode.Controller };
+        var list = new List<LocalPlayerMode> { LocalPlayerMode.Keyboard, LocalPlayerMode.Controller };
+        if (AllowOnline) list.Add(LocalPlayerMode.Online);
+        if (AllowSkip) list.Add(LocalPlayerMode.Skip);
+        return list.ToArray();
     }
 
     /// <summary>Moves the row to the next mode in direction <paramref name="dir"/>. False when nothing changed.</summary>
@@ -163,6 +182,7 @@ public sealed class LocalPlayerListModel
         LocalPlayerEntry e = entries[index];
         if (e.Mode == mode) return false;
         if (mode == LocalPlayerMode.Online && !(AllowOnline && index > 0)) return false;
+        if (mode == LocalPlayerMode.Skip && !(AllowSkip && index > 0)) return false;
 
         if (mode == LocalPlayerMode.Keyboard)
         {

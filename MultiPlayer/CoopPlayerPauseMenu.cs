@@ -506,6 +506,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         {
             Core.Logic.ResumeGame();
         }
+        Player2Input.RefreshDeviceAssignment();
 
         if (Core.Audio != null)
         {
@@ -657,8 +658,8 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
         if (isKb)
         {
-            // Cancelar con Escape si la acción a configurar no es Pause
-            if (Input.GetKeyDown(KeyCode.Escape) && targetAction != CoopAction.Pause)
+            // Cancelar con Escape
+            if (Input.GetKeyDown(KeyCode.Escape))
             {
                 isListeningForInput = false;
                 listenCooldownTimer = 0.2f;
@@ -757,7 +758,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         bool navUp = Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow) || Player2Pad.GetUp(pad);
         bool navDown = Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow) || Player2Pad.GetDown(pad);
         bool confirm = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.K) || Player2Pad.GetSelectDown(pad);
-        bool cancel = Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace) || (ActiveSlotIndex == 0 && Input.GetKeyDown(KeyCode.Tab)) || Player2Pad.GetCancelDown(pad);
+        bool cancel = Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.Tab) || Player2Pad.GetCancelDown(pad);
 
         if (!isInControlsView && IsClientMenu(ActiveSlotIndex))
         {
@@ -1124,7 +1125,7 @@ internal static class UIController_Update_CoopPause_Patch
         return true;
     }
 
-    /// <summary>Puesto del jugador local de este cliente que acaba de pulsar su botón de pausa (Esc en teclado, Start en mando), o -1.</summary>
+    /// <summary>Puesto del jugador local de este cliente que acaba de pulsar su botón de pausa (Tab en teclado, R3 / Start en mando), o -1.</summary>
     private static int ClientPausePressedSlot()
     {
         if (Gameplay.UI.UIController.instance != null && Gameplay.UI.UIController.instance.IsShowingMenu) return -1;
@@ -1132,7 +1133,8 @@ internal static class UIController_Update_CoopPause_Patch
         int[] mine = Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.LocalAssignedSlots;
         if (locals.Count == 0)
         {
-            bool pressed = Input.GetKeyDown(KeyCode.Escape) || Player2Pad.GetStartDown(Player2Pad.GetPadForSlot(0) ?? Player2Pad.Pad);
+            Rewired.Joystick fallbackPad = Player2Pad.GetPadForSlot(0) ?? Player2Pad.Pad;
+            bool pressed = Input.GetKeyDown(KeyCode.Tab) || Player2Pad.GetHostMenuDown(fallbackPad);
             return (pressed && mine.Length > 0) ? mine[0] : -1;
         }
         for (int k = 0; k < locals.Count; k++)
@@ -1142,11 +1144,11 @@ internal static class UIController_Update_CoopPause_Patch
             if (slot < 0) continue;
             bool pressed = false;
             if (p.Device == Blasphemous.CoopLocal.MultiPlayer.OnlineLocalDevice.Auto || p.Device == Blasphemous.CoopLocal.MultiPlayer.OnlineLocalDevice.Keyboard)
-                pressed = Input.GetKeyDown(KeyCode.Escape);
+                pressed = Input.GetKeyDown(KeyCode.Tab);
             Rewired.Joystick pad = p.Device == Blasphemous.CoopLocal.MultiPlayer.OnlineLocalDevice.Auto
                 ? (Player2Pad.GetPadForSlot(0) ?? Player2Pad.Pad)
                 : Player2Pad.GetJoystickByIndex(Blasphemous.CoopLocal.MultiPlayer.OnlineLocalPlayers.PadIndexOf(p.Device));
-            if (!pressed && pad != null) pressed = Player2Pad.GetStartDown(pad);
+            if (!pressed && pad != null) pressed = Player2Pad.GetHostMenuDown(pad);
             if (pressed) return slot;
         }
         return -1;

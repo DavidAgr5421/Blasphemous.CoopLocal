@@ -155,4 +155,21 @@ public class LocalPlayerListModelTests
         int[] reserved = LocalPlayerListModel.AssignPadSlots(new[] { true, true }, new[] { 0, -1 }, new[] { 1, -1, -1, -1 });
         Assert.Equal(new[] { 0, 2 }, reserved);
     }
+
+    [Fact]
+    public void Skip_OnlyAfterFirstRow_AndPassesKeyboardToActiveLocalRow()
+    {
+        LocalPlayerListModel m = new LocalPlayerListModel(1, true, true);
+        m.AddRaw(LocalPlayerMode.Controller, "I:a");
+        m.AddRaw(LocalPlayerMode.Keyboard, "");
+        m.AddRaw(LocalPlayerMode.Controller, "I:b");
+        m.Normalize();
+
+        Assert.False(m.SetMode(0, LocalPlayerMode.Skip));
+        Assert.Equal(4, m.ModesFor(1).Length);
+        Assert.True(m.SetMode(1, LocalPlayerMode.Skip));
+        Assert.Equal(LocalPlayerMode.Skip, m[1].Mode);
+        Assert.Equal(2, m.LocalCount);
+        Assert.Equal(LocalPlayerMode.Keyboard, m[2].Mode);
+    }
 }

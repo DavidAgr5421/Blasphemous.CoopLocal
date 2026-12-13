@@ -552,7 +552,7 @@ internal static class Player2PurgePoints
             }
             return;
         }
-        Penitent p2 = CoopLocal.Player2;
+        Penitent p2 = CoopPlayerRegistry.GetPenitent(DataSlot) ?? CoopLocal.Player2;
         if (p2 == null || p2.Stats == null || p2.Stats.Purge == null)
         {
             return;

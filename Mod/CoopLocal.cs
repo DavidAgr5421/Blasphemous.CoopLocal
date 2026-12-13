@@ -822,9 +822,18 @@ public class CoopLocal : BlasMod
         {
             Player2HudFadeSync.RestoreVanillaRightPartIn2P();
             foreach (CoopPlayerContext ctx in CoopPlayers.ActiveGuests) ctx.EnsureGuestBars();
-            if (Player2 != null)
+            CoopPlayerContext purgeGuest = Player2 != null ? CoopPlayers.Get(1) : null;
+            if (purgeGuest == null || purgeGuest.Penitent == null)
             {
-                Player2PurgePoints.EnsureCreated(Player2);
+                foreach (CoopPlayerContext ctx in CoopPlayers.ActiveGuests)
+                {
+                    if (ctx.Penitent != null) { purgeGuest = ctx; break; }
+                }
+            }
+            if (purgeGuest != null && purgeGuest.Penitent != null)
+            {
+                Player2PurgePoints.DataSlot = purgeGuest.Index;
+                Player2PurgePoints.EnsureCreated(purgeGuest.Penitent);
             }
             else
             {
