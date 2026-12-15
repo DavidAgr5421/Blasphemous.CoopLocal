@@ -300,11 +300,11 @@ internal static class Penitent_OnUpdate_P2Death_Patch
             __instance.DeathEventLaunched = true;
             if (isGuest)
             {
-                Player2DeathState.MarkDeadPendingRevive(guestSlot);
+                if (!Player2DeathState.IsPendingRevive(guestSlot)) Player2DeathState.MarkDeadPendingRevive(guestSlot);
             }
             else if (isP1)
             {
-                Player1DeathState.MarkDeadPendingRevive();
+                if (!Player1DeathState.IsPendingRevive()) Player1DeathState.MarkDeadPendingRevive();
             }
             CameraTargetDebugToggle.Apply();
         }

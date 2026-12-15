@@ -53,10 +53,13 @@ internal static class Player2MenuView
     internal static bool MenuBlocksSlot(int slot)
     {
         bool vanillaMenu = IsShowingAnyMenu;
+        bool anyMenu = vanillaMenu || CoopPlayerPauseMenu.IsOpen;
         if (!MultiPlayer.CoopNetworkManager.IsOnlineActive)
-            return GlobalBlockerTracker.AnyBlockerOtherThanPlayerLogic() || vanillaMenu || CoopPlayerPauseMenu.IsOpen;
+            return GlobalBlockerTracker.AnyBlockerOtherThanPlayerLogic() || anyMenu;
+        if (anyMenu && !CoopGameConfig.IsRemoteSlot(slot))
+            return true;
         bool owner = (vanillaMenu && ActivePlayerIndex == slot) || (CoopPlayerPauseMenu.IsOpen && CoopPlayerPauseMenu.ActiveSlotIndex == slot);
-        return owner || (!vanillaMenu && !CoopPlayerPauseMenu.IsOpen && GlobalBlockerTracker.AnyBlockerOtherThanPlayerLogic());
+        return owner || (!anyMenu && GlobalBlockerTracker.AnyBlockerOtherThanPlayerLogic());
     }
 
     internal static bool IsGuestView => ActivePlayerIndex > 0;

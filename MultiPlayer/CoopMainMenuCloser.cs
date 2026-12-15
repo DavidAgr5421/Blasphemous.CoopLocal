@@ -25,9 +25,11 @@ internal static class CoopMainMenuCloser
     private static readonly PropertyInfo SelectSaveSlotsIsShowingProp = Reflect.Property(typeof(SelectSaveSlots), "IsShowing");
     private static readonly FieldInfo KeepFocusFirstActivationField = Reflect.Field(typeof(KeepFocus), "firstActivation");
     private static readonly FieldInfo KeepFocusLastObjectField = Reflect.Field(typeof(KeepFocus), "lastFocusObject");
+    private static readonly FieldInfo BlockingWidgetsField = Reflect.Field(typeof(UIController), "allUIBLockingWidgets");
 
     private static bool loggedActiveInGameplayScene;
     private static bool loggedMainMenuFocusInGameplayScene;
+    private static string lastClearedGhostFocus;
 
     internal static NewMainMenu GetMainMenu()
     {
@@ -177,6 +179,39 @@ internal static class CoopMainMenuCloser
         catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:EnsureClosedInGameplay"); }
     }
 
+    internal static bool IsAnyUiOpen(UIController ui)
+    {
+        try
+        {
+            if (CoopPlayerPauseMenu.IsOpen || CoopGameSetupPatches.IsAnyCoopModalOpen || CoopDebugMenu.IsOpen
+                || Blasphemous.CoopLocal.Combat.BossDebugTeleportManager.IsMenuOpen || HudLayoutDebugEditor.IsOpen || PrieDieuCoopSync.IsKneeling)
+            {
+                return true;
+            }
+            if (ui == null) return true;
+            if (ui.IsShowingMenu || ui.IsShowingInventory || ui.IsShowingPopUp() || ui.IsTutorialActive()) return true;
+            var dialog = ui.GetDialog();
+            if (dialog != null && dialog.IsShowingDialog()) return true;
+            if (Core.Dialog != null && Core.Dialog.InDialog) return true;
+            if (Core.Input != null && (Core.Input.HasBlocker("INVENTORY") || Core.Input.HasBlocker("UIBLOCKING"))) return true;
+
+            var list = BlockingWidgetsField != null ? BlockingWidgetsField.GetValue(ui) as System.Collections.IList : null;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var w = list[i] as BasicUIBlockingWidget;
+                    if (w != null && (w.IsActive() || w.IsFading)) return true;
+                }
+            }
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     internal static void GuardGameplayEventSystem()
     {
         try
@@ -214,6 +249,22 @@ internal static class CoopMainMenuCloser
                 }
                 es.SetSelectedGameObject(null);
             }
+
+            if (es != null && es.currentSelectedGameObject != null && !Core.Logic.IsAttrackScene() && !IsAnyUiOpen(UIController.instance))
+            {
+                string path = GetHierarchyPath(es.currentSelectedGameObject.transform);
+                if (path != lastClearedGhostFocus)
+                {
+                    lastClearedGhostFocus = path;
+                    if (Main.CoopLocal != null)
+                    {
+                        Blasphemous.ModdingAPI.ModLog.Warn(
+                            $"[CoopMainMenuCloser] EventSystem mantenía foco fantasma fuera de menú: {path}; limpiando.",
+                            Main.CoopLocal);
+                    }
+                }
+                es.SetSelectedGameObject(null);
+            }
         }
         catch (Exception e) { SwallowedExceptions.Report(e, "CoopMainMenuCloser:GuardGameplayEventSystem"); }
     }
@@ -229,5 +280,25 @@ internal static class CoopMainMenuCloser
             cur = cur.parent;
         }
         return sb.ToString();
+    }
+}
+
+[HarmonyLib.HarmonyPatch(typeof(KeepFocus), "Update")]
+internal static class KeepFocus_Update_GhostMenuGuard_Patch
+{
+    private static bool Prefix()
+    {
+        if (Core.Logic == null || Core.Logic.IsMenuScene() || Core.Logic.IsAttrackScene()) return true;
+        if (UIController.instance == null) return true;
+        if (!CoopMainMenuCloser.IsAnyUiOpen(UIController.instance))
+        {
+            EventSystem es = EventSystem.current;
+            if (es != null && es.currentSelectedGameObject != null)
+            {
+                es.SetSelectedGameObject(null);
+            }
+            return false;
+        }
+        return true;
     }
 }

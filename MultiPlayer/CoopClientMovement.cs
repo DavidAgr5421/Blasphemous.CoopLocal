@@ -72,6 +72,7 @@ internal class CoopClientMovement : MonoBehaviour
     {
         pendingCorrection = false;
         hostSaysDead = false;
+        SetKneelHold(false);
         if (_instance != null) _instance.ResetClientInstance();
     }
 
@@ -80,6 +81,7 @@ internal class CoopClientMovement : MonoBehaviour
         ClientHonoured = false;
         pendingCorrection = false;
         hostSaysDead = false;
+        SetKneelHold(false);
         for (int i = 0; i < hostStates.Length; i++)
         {
             if (hostStates[i] != null && hostStates[i].GravityZeroed)
@@ -170,10 +172,15 @@ internal class CoopClientMovement : MonoBehaviour
     private static ClientCorrectionData pending;
 
     private const string EntryBlockerName = "COOP_ENTRY";
+    private const string KneelBlockerName = "COOP_KNEEL";
     private static bool entryHeld;
+    private static bool kneelHeld;
 
     /// <summary>Client: the local Penitent is held hidden after a level load; the camera follows its puppet meanwhile.</summary>
     internal static bool EntryPending => entryHeld;
+
+    /// <summary>Client: the local Penitent is hidden and input-locked while a PrieDieu kneel clone replaces it.</summary>
+    internal static bool KneelPending => kneelHeld;
 
     /// <summary>
     /// Holds (hidden + input blocked) or releases the local Penitent for a level entry. Vanilla re-enables its
@@ -190,12 +197,36 @@ internal class CoopClientMovement : MonoBehaviour
         entryHeld = hold;
 
         Penitent target = local != null ? local : (Core.Logic != null ? Core.Logic.Penitent : null);
-        if (target != null && target.SpriteRenderer != null) target.SpriteRenderer.enabled = !hold;
+        if (target != null && target.SpriteRenderer != null)
+        {
+            if (hold) target.SpriteRenderer.enabled = false;
+            else if (!kneelHeld) target.SpriteRenderer.enabled = true;
+        }
+    }
+
+    /// <summary>Holds (hidden + input blocked) or releases the local Penitent during a PrieDieu kneel routine.</summary>
+    internal static void SetKneelHold(bool hold)
+    {
+        try
+        {
+            if (hold && !kneelHeld) Core.Input.SetBlocker(KneelBlockerName, blocking: true);
+            else if (!hold && kneelHeld) Core.Input.SetBlocker(KneelBlockerName, blocking: false);
+        }
+        catch (Exception e) { SwallowedExceptions.Report(e, "CoopClientMovement.KneelInput"); }
+        kneelHeld = hold;
+
+        Penitent target = Core.Logic != null ? Core.Logic.Penitent : null;
+        if (target != null && target.SpriteRenderer != null)
+        {
+            if (hold) target.SpriteRenderer.enabled = false;
+            else if (!entryHeld && ClientActive) target.SpriteRenderer.enabled = true;
+        }
     }
 
     private void ResetClientInstance()
     {
         SetEntryHold(null, false);
+        SetKneelHold(false);
         ReleaseDeadHold();
         ReleaseLocalFall();
         penitentId = 0;
@@ -356,6 +387,7 @@ internal class CoopClientMovement : MonoBehaviour
         if (localFallHeld) PlaceLocal(local, localFallPos, zeroVelocity: true);
         if (blending) StepBlend(local, now);
         UpdateDeadHold(local, now);
+        if (kneelHeld && local.SpriteRenderer != null) local.SpriteRenderer.enabled = false;
 
         if (now >= nextSend)
         {

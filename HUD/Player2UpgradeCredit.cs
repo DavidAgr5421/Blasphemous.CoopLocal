@@ -78,65 +78,23 @@ internal static class UpgradeTouchResolver
 }
 
 // ---------------------------------------------------------------------------
-// Helper: UpgradeCreditState
-// Shared Prefix/Postfix gating logic for all 7 patches below - keeps the "was this Fsm positively
-// resolved as P2 THIS time" decision out of global/static booleans (family 3) by keying on the
-// specific Fsm instance that fired.
-// ---------------------------------------------------------------------------
-internal static class UpgradeCreditState
-{
-    private static readonly Dictionary<Fsm, Penitent> LastToucher = new();
-
-    // Shared Prefix body: true = let vanilla run untouched (P1, or nobody positively identified -
-    // safer default than crediting P2 on ambiguous data). false = block vanilla, P2 was identified;
-    // the matching Postfix will do the actual crediting.
-    internal static bool TryBlockForPlayer2(Fsm fsm)
-    {
-        Penitent toucher = UpgradeTouchResolver.Resolve(fsm);
-        if (toucher == null || !CoopLocal.IsGuestPlayer(toucher, out _)) return true;
-
-        LastToucher[fsm] = toucher;
-        return false;
-    }
-
-    // Shared Postfix guard: only returns true (and hands back p2) if the matching Prefix call for
-    // this exact Fsm instance actually identified P2. Removes the entry afterward so a later,
-    // ordinary P1 pickup reusing the same Fsm object never sees a stale P2 entry.
-    internal static bool TryConsumeForPlayer2(Fsm fsm, out Penitent p2)
-    {
-        if (LastToucher.TryGetValue(fsm, out p2) && p2 != null && CoopLocal.IsGuestPlayer(p2, out _))
-        {
-            LastToucher.Remove(fsm);
-            return true;
-        }
-        p2 = null;
-        return false;
-    }
-}
-
-// ---------------------------------------------------------------------------
 // 7 Harmony patches, one per permanent-upgrade PlayMaker action. Each mirrors the exact vanilla
-// OnEnter body (decompiled above) but targeting p2.Stats instead of Core.Logic.Penitent.Stats.
+// OnEnter body (decompiled above) across all active co-op guests after vanilla upgrades P1.
 // ---------------------------------------------------------------------------
 
 // 1. LifeUpgrade
 [HarmonyPatch(typeof(Tools.Playmaker2.Action.LifeUpgrade), "OnEnter")]
 internal static class LifeUpgrade_CreditP2_Patch
 {
-    // OnEnter() takes no parameters - "fsm" only exists as the private field `fsm` on the base
-    // class HutongGames.PlayMaker.FsmStateAction (confirmed via ilspycmd). Harmony's reversed-field
-    // convention needs the 3-underscore prefix (___fsm) to inject it; a bare "fsm" parameter name
-    // doesn't match any real method parameter, which is exactly the collateral finding from Round
-    // 66's playtest log ("Parameter "fsm" not found in method ... LifeUpgrade::OnEnter()").
-    private static bool Prefix(Fsm ___fsm) => UpgradeCreditState.TryBlockForPlayer2(___fsm);
-
-    private static void Postfix(Fsm ___fsm, Tools.Playmaker2.Action.LifeUpgrade __instance)
+    private static void Postfix()
     {
-        if (!UpgradeCreditState.TryConsumeForPlayer2(___fsm, out Penitent p2)) return;
-        p2.Stats.Life.Upgrade();
-        p2.Stats.Life.SetToCurrentMax(); // mirrors vanilla LifeUpgrade.OnEnter
-        Player2StatsSync.PersistPermanentBonus(p2);
-        __instance.Finish(); // critical: vanilla never ran, so the altar's Fsm must be finished manually
+        foreach (Penitent guest in CoopLocal.GetAllExtraPlayers())
+        {
+            if (guest == null || guest.Stats == null || guest.Stats.Life == null) continue;
+            guest.Stats.Life.Upgrade();
+            guest.Stats.Life.SetToCurrentMax();
+            Player2StatsSync.PersistPermanentBonus(guest);
+        }
     }
 }
 
@@ -144,14 +102,14 @@ internal static class LifeUpgrade_CreditP2_Patch
 [HarmonyPatch(typeof(Tools.Playmaker2.Action.StrengthUpgrade), "OnEnter")]
 internal static class StrengthUpgrade_CreditP2_Patch
 {
-    private static bool Prefix(Fsm ___fsm) => UpgradeCreditState.TryBlockForPlayer2(___fsm);
-
-    private static void Postfix(Fsm ___fsm, Tools.Playmaker2.Action.StrengthUpgrade __instance)
+    private static void Postfix()
     {
-        if (!UpgradeCreditState.TryConsumeForPlayer2(___fsm, out Penitent p2)) return;
-        p2.Stats.Strength.Upgrade();
-        Player2StatsSync.PersistPermanentBonus(p2);
-        __instance.Finish();
+        foreach (Penitent guest in CoopLocal.GetAllExtraPlayers())
+        {
+            if (guest == null || guest.Stats == null || guest.Stats.Strength == null) continue;
+            guest.Stats.Strength.Upgrade();
+            Player2StatsSync.PersistPermanentBonus(guest);
+        }
     }
 }
 
@@ -159,14 +117,14 @@ internal static class StrengthUpgrade_CreditP2_Patch
 [HarmonyPatch(typeof(Tools.Playmaker2.Action.BeadUpgrade), "OnEnter")]
 internal static class BeadUpgrade_CreditP2_Patch
 {
-    private static bool Prefix(Fsm ___fsm) => UpgradeCreditState.TryBlockForPlayer2(___fsm);
-
-    private static void Postfix(Fsm ___fsm, Tools.Playmaker2.Action.BeadUpgrade __instance)
+    private static void Postfix()
     {
-        if (!UpgradeCreditState.TryConsumeForPlayer2(___fsm, out Penitent p2)) return;
-        p2.Stats.BeadSlots.Upgrade(); // BeadSlots is an Attribute-derived property, not a plain int
-        Player2StatsSync.PersistPermanentBonus(p2);
-        __instance.Finish();
+        foreach (Penitent guest in CoopLocal.GetAllExtraPlayers())
+        {
+            if (guest == null || guest.Stats == null || guest.Stats.BeadSlots == null) continue;
+            guest.Stats.BeadSlots.Upgrade();
+            Player2StatsSync.PersistPermanentBonus(guest);
+        }
     }
 }
 
@@ -174,14 +132,14 @@ internal static class BeadUpgrade_CreditP2_Patch
 [HarmonyPatch(typeof(Tools.Playmaker2.Action.FlaskHealthUpgrade), "OnEnter")]
 internal static class FlaskHealthUpgrade_CreditP2_Patch
 {
-    private static bool Prefix(Fsm ___fsm) => UpgradeCreditState.TryBlockForPlayer2(___fsm);
-
-    private static void Postfix(Fsm ___fsm, Tools.Playmaker2.Action.FlaskHealthUpgrade __instance)
+    private static void Postfix()
     {
-        if (!UpgradeCreditState.TryConsumeForPlayer2(___fsm, out Penitent p2)) return;
-        p2.Stats.FlaskHealth.Upgrade();
-        Player2StatsSync.PersistPermanentBonus(p2);
-        __instance.Finish();
+        foreach (Penitent guest in CoopLocal.GetAllExtraPlayers())
+        {
+            if (guest == null || guest.Stats == null || guest.Stats.FlaskHealth == null) continue;
+            guest.Stats.FlaskHealth.Upgrade();
+            Player2StatsSync.PersistPermanentBonus(guest);
+        }
     }
 }
 
@@ -189,15 +147,15 @@ internal static class FlaskHealthUpgrade_CreditP2_Patch
 [HarmonyPatch(typeof(Tools.Playmaker2.Action.FervourUpgrade), "OnEnter")]
 internal static class FervourUpgrade_CreditP2_Patch
 {
-    private static bool Prefix(Fsm ___fsm) => UpgradeCreditState.TryBlockForPlayer2(___fsm);
-
-    private static void Postfix(Fsm ___fsm, Tools.Playmaker2.Action.FervourUpgrade __instance)
+    private static void Postfix()
     {
-        if (!UpgradeCreditState.TryConsumeForPlayer2(___fsm, out Penitent p2)) return;
-        p2.Stats.Fervour.Upgrade();
-        p2.Stats.Fervour.SetToCurrentMax(); // mirrors vanilla FervourUpgrade.OnEnter
-        Player2StatsSync.PersistPermanentBonus(p2);
-        __instance.Finish();
+        foreach (Penitent guest in CoopLocal.GetAllExtraPlayers())
+        {
+            if (guest == null || guest.Stats == null || guest.Stats.Fervour == null) continue;
+            guest.Stats.Fervour.Upgrade();
+            guest.Stats.Fervour.SetToCurrentMax();
+            Player2StatsSync.PersistPermanentBonus(guest);
+        }
     }
 }
 
@@ -205,14 +163,14 @@ internal static class FervourUpgrade_CreditP2_Patch
 [HarmonyPatch(typeof(Tools.Playmaker2.Action.MeaCulpaUpgrade), "OnEnter")]
 internal static class MeaCulpaUpgrade_CreditP2_Patch
 {
-    private static bool Prefix(Fsm ___fsm) => UpgradeCreditState.TryBlockForPlayer2(___fsm);
-
-    private static void Postfix(Fsm ___fsm, Tools.Playmaker2.Action.MeaCulpaUpgrade __instance)
+    private static void Postfix()
     {
-        if (!UpgradeCreditState.TryConsumeForPlayer2(___fsm, out Penitent p2)) return;
-        p2.Stats.MeaCulpa.Upgrade(); // MeaCulpa is an Attribute-derived property, not a plain float
-        Player2StatsSync.PersistPermanentBonus(p2);
-        __instance.Finish();
+        foreach (Penitent guest in CoopLocal.GetAllExtraPlayers())
+        {
+            if (guest == null || guest.Stats == null || guest.Stats.MeaCulpa == null) continue;
+            guest.Stats.MeaCulpa.Upgrade();
+            Player2StatsSync.PersistPermanentBonus(guest);
+        }
     }
 }
 
@@ -220,13 +178,13 @@ internal static class MeaCulpaUpgrade_CreditP2_Patch
 [HarmonyPatch(typeof(Tools.Playmaker2.Action.FlaskAdd), "OnEnter")]
 internal static class FlaskAdd_CreditP2_Patch
 {
-    private static bool Prefix(Fsm ___fsm) => UpgradeCreditState.TryBlockForPlayer2(___fsm);
-
-    private static void Postfix(Fsm ___fsm, Tools.Playmaker2.Action.FlaskAdd __instance)
+    private static void Postfix()
     {
-        if (!UpgradeCreditState.TryConsumeForPlayer2(___fsm, out Penitent p2)) return;
-        p2.Stats.Flask.Upgrade(); // mirrors vanilla FlaskAdd.OnEnter (Stats.Flask.Upgrade())
-        Player2StatsSync.PersistPermanentBonus(p2);
-        __instance.Finish();
+        foreach (Penitent guest in CoopLocal.GetAllExtraPlayers())
+        {
+            if (guest == null || guest.Stats == null || guest.Stats.Flask == null) continue;
+            guest.Stats.Flask.Upgrade();
+            Player2StatsSync.PersistPermanentBonus(guest);
+        }
     }
 }

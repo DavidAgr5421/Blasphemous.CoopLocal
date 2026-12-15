@@ -208,9 +208,10 @@ internal static class Player2Input
             }
         }
 
-        // P2 lee teclado si ActiveKeyboardPlayerIndex >= 1
-        Mode = (ActiveKeyboardPlayerIndex >= 1) ? Player2InputMode.Keyboard : Player2InputMode.Gamepad;
+        // P2 lee teclado si ActiveKeyboardPlayerIndex == 1
+        Mode = (ActiveKeyboardPlayerIndex == 1) ? Player2InputMode.Keyboard : Player2InputMode.Gamepad;
 
+        CoopGameConfig.ApplyToRegistry();
         ApplyExclusiveDevices();
 
         string pName = CoopGameConfig.Slots[ActiveKeyboardPlayerIndex].Name;
@@ -499,6 +500,7 @@ internal static class Player2Input
     /// <summary>Menú de sala/pausa del mod: Tab para el dueño del teclado, R3 / Start+Back en mando para P1.</summary>
     internal static void HostMenuHotkey()
     {
+        if (Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient) return;
         if (CoopPlayerPauseMenu.IsOpen || PrieDieuCoopSync.IsKneeling || CoopGameSetupUI.IsOpen || HudLayoutDebugEditor.IsOpen
             || CoopDebugMenu.IsOpen || Combat.BossDebugTeleportManager.IsMenuOpen || CoopJoinLobbyUI.IsOpen) return;
         if (Gameplay.UI.UIController.instance != null && Gameplay.UI.UIController.instance.IsShowingMenu) return;
@@ -763,8 +765,17 @@ internal static class Player2Input
             Rewired.Joystick pad = (drivingPlayer > 0)
                 ? Player2Pad.GetPadForSlot(drivingPlayer)
                 : Player2Pad.P1Pad;
-            if (pad != null)
+            if (pad == null)
             {
+                p1Rewired.controllers.ClearControllersOfType(Rewired.ControllerType.Joystick);
+            }
+            else
+            {
+                if (p1Rewired.controllers.joystickCount > 1 ||
+                    (p1Rewired.controllers.joystickCount == 1 && !p1Rewired.controllers.ContainsController(pad)))
+                {
+                    p1Rewired.controllers.ClearControllersOfType(Rewired.ControllerType.Joystick);
+                }
                 pad.enabled = true;
                 if (!p1Rewired.controllers.ContainsController(pad))
                 {

@@ -75,7 +75,7 @@ internal static class Player2ModeIndicator
         {
             visibleUntil = Time.unscaledTime + DisplaySeconds;
             label.gameObject.SetActive(true);
-            label.text = $"Teclado: P{playerIndex + 1} ({playerName})";
+            label.text = CoopLoc.T($"Teclado: P{playerIndex + 1} ({playerName})", $"Keyboard: P{playerIndex + 1} ({playerName})");
             label.color = CoopPlayerRegistry.GetLabelColor(playerIndex);
         }
     }

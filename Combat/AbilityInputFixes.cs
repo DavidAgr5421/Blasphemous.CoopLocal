@@ -309,7 +309,7 @@ internal static class GroundUpwardAttackBehaviour_FixSkippedInit_P2_Patch
 
     private static void Postfix(GroundUpwardAttackBehaviour __instance, Penitent ____penitent)
     {
-        if (____penitent == null || !CoopLocal.IsGuestPlayer(____penitent, out _))
+        if (____penitent == null || ____penitent.AttackArea == null || ____penitent.AttackArea.WeaponCollider == null || ____penitent.PenitentAttack == null)
         {
             return;
         }
@@ -376,7 +376,7 @@ internal static class AirUpwardAttackBehaviour_FixSkippedInit_P2_Patch
 
     private static void Postfix(AirUpwardAttackBehaviour __instance, Penitent ____penitent)
     {
-        if (____penitent == null || !CoopLocal.IsGuestPlayer(____penitent, out _) || !initialized.Add(__instance))
+        if (____penitent == null || ____penitent.AttackArea == null || ____penitent.AttackArea.WeaponCollider == null || !initialized.Add(__instance))
         {
             return;
         }
@@ -407,7 +407,7 @@ internal static class FallingOverBehaviour_FixSkippedInit_P2_Patch
 
     private static void Postfix(FallingOverBehaviour __instance, Penitent ____penitent)
     {
-        if (____penitent == null || !CoopLocal.IsGuestPlayer(____penitent, out _))
+        if (____penitent == null)
         {
             return;
         }
@@ -426,7 +426,7 @@ internal static class GroundingOverBehaviour_FixSkippedInit_P2_Patch
 
     private static void Postfix(GroundingOverBehaviour __instance, Penitent ____penitent)
     {
-        if (____penitent == null || !CoopLocal.IsGuestPlayer(____penitent, out _))
+        if (____penitent == null || ____penitent.DamageArea == null)
         {
             return;
         }

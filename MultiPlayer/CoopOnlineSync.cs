@@ -168,10 +168,11 @@ internal static class CoopOnlineSync
     }
 }
 
-/// <summary>Host: streams the P1 prie-dieu kneel animation (child interactorAnimator state) to online clients.</summary>
+/// <summary>Host: streams the prie-dieu kneel and shrine animations (interactorAnimator + interactableAnimator) to online clients.</summary>
 internal static class CoopHostPrieKneel
 {
     private static readonly Dictionary<string, int> lastHash = new Dictionary<string, int>();
+    private static readonly Dictionary<string, int> lastShrineHash = new Dictionary<string, int>();
 
     private static void Send(PrieDieu prie, byte kind, int hash, float norm, bool flip)
     {
@@ -190,33 +191,53 @@ internal static class CoopHostPrieKneel
         }
     }
 
-    internal static void Sample(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer)
-    {
-        if (!CoopNetworkManager.IsOnlineHost || prie == null || anim == null) return;
-        AnimatorStateInfo st = anim.GetCurrentAnimatorStateInfo(0);
-        string key = CoopOnlineSync.PrieKey(prie);
-        if (lastHash.TryGetValue(key, out int prev) && prev == st.fullPathHash) return;
-        lastHash[key] = st.fullPathHash;
-        Send(prie, 1, st.fullPathHash, st.normalizedTime, entityRenderer != null && entityRenderer.flipX);
-    }
-
-    internal static void OnUse(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer)
+    internal static void Sample(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer, Animator shrineAnim = null)
     {
         if (!CoopNetworkManager.IsOnlineHost || prie == null) return;
-        lastHash.Remove(CoopOnlineSync.PrieKey(prie));
-        prie.StartCoroutine(SampleNextFrame(prie, anim, entityRenderer));
+        string key = CoopOnlineSync.PrieKey(prie);
+
+        if (anim != null && anim.gameObject.activeInHierarchy && anim.isActiveAndEnabled)
+        {
+            AnimatorStateInfo st = anim.IsInTransition(0) ? anim.GetNextAnimatorStateInfo(0) : anim.GetCurrentAnimatorStateInfo(0);
+            if (st.fullPathHash != 0 && (!lastHash.TryGetValue(key, out int prev) || prev != st.fullPathHash))
+            {
+                lastHash[key] = st.fullPathHash;
+                Send(prie, 1, st.fullPathHash, st.normalizedTime, entityRenderer != null && entityRenderer.flipX);
+            }
+        }
+
+        if (shrineAnim != null && shrineAnim.gameObject.activeInHierarchy && shrineAnim.isActiveAndEnabled)
+        {
+            AnimatorStateInfo st = shrineAnim.IsInTransition(0) ? shrineAnim.GetNextAnimatorStateInfo(0) : shrineAnim.GetCurrentAnimatorStateInfo(0);
+            if (st.fullPathHash != 0 && (!lastShrineHash.TryGetValue(key, out int prevShrine) || prevShrine != st.fullPathHash))
+            {
+                lastShrineHash[key] = st.fullPathHash;
+                Send(prie, 3, st.fullPathHash, st.normalizedTime, false);
+            }
+        }
     }
 
-    private static IEnumerator SampleNextFrame(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer)
+    internal static void OnUse(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer, Animator shrineAnim = null)
+    {
+        if (!CoopNetworkManager.IsOnlineHost || prie == null) return;
+        string key = CoopOnlineSync.PrieKey(prie);
+        lastHash.Remove(key);
+        lastShrineHash.Remove(key);
+        prie.StartCoroutine(SampleNextFrame(prie, anim, entityRenderer, shrineAnim));
+    }
+
+    private static IEnumerator SampleNextFrame(PrieDieu prie, Animator anim, SpriteRenderer entityRenderer, Animator shrineAnim)
     {
         yield return null;
-        Sample(prie, anim, entityRenderer);
+        Sample(prie, anim, entityRenderer, shrineAnim);
     }
 
     internal static void OnEnd(PrieDieu prie)
     {
         if (!CoopNetworkManager.IsOnlineHost || prie == null) return;
-        lastHash.Remove(CoopOnlineSync.PrieKey(prie));
+        string key = CoopOnlineSync.PrieKey(prie);
+        lastHash.Remove(key);
+        lastShrineHash.Remove(key);
         Send(prie, 2, 0, 0f, false);
     }
 }

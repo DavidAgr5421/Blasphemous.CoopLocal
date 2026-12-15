@@ -37,6 +37,6 @@ try {
     Write-Host "Paquete: $zip" -ForegroundColor Green
     $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
     if (-not $iscc) { foreach ($c in "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") { if (Test-Path $c) { $iscc = $c; break } } }
-    if ($iscc) { & $iscc (Join-Path $PSScriptRoot 'CoopLocal.iss') } else { Write-Host 'Inno Setup no encontrado: omito setup.exe (winget install JRSoftware.InnoSetup).' }
+    if ($iscc) { & $iscc "/DAppVersion=$Version" (Join-Path $PSScriptRoot 'CoopLocal.iss') } else { Write-Host 'Inno Setup no encontrado: omito setup.exe (winget install JRSoftware.InnoSetup).' }
 }
 finally { Pop-Location }

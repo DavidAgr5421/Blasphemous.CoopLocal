@@ -44,13 +44,44 @@ internal static class Player2StatsSync
         var pData = CoopSaveManager.GetSlotData(saveSlot).GetPlayer(targetSlot);
         if (pData.HasStatsSnapshot)
         {
-            ApplySnapshot(guest, pData);
+            ApplySnapshot(guest, pData);
+            ReconcileMeaCulpaAcrossPlayers();
             return;
         }
 
         guest.StartCoroutine(DelayedFirstSync(p1, guest, targetSlot));
     }
 
+    internal static void ReconcileMeaCulpaAcrossPlayers()
+    {
+        Penitent p1 = Core.Logic?.Penitent;
+        float maxBonus = p1?.Stats?.MeaCulpa != null ? p1.Stats.MeaCulpa.PermanetBonus : 0f;
+        var extras = CoopLocal.GetAllExtraPlayers();
+        foreach (Penitent guest in extras)
+        {
+            if (guest?.Stats?.MeaCulpa != null && guest.Stats.MeaCulpa.PermanetBonus > maxBonus)
+            {
+                maxBonus = guest.Stats.MeaCulpa.PermanetBonus;
+            }
+        }
+
+        if (maxBonus <= 0f) return;
+
+        if (p1?.Stats?.MeaCulpa != null && p1.Stats.MeaCulpa.PermanetBonus < maxBonus)
+        {
+            p1.Stats.MeaCulpa.SetPermanentBonus(maxBonus);
+        }
+
+        foreach (Penitent guest in extras)
+        {
+            if (guest?.Stats?.MeaCulpa != null && guest.Stats.MeaCulpa.PermanetBonus < maxBonus)
+            {
+                guest.Stats.MeaCulpa.SetPermanentBonus(maxBonus);
+                PersistPermanentBonus(guest);
+            }
+        }
+    }
+
     private static System.Collections.IEnumerator DelayedFirstSync(Penitent p1, Penitent guest, int targetSlot)
     {
         for (int i = 0; i < 5; i++)
@@ -71,7 +102,8 @@ internal static class Player2StatsSync
 
         if (pData.HasStatsSnapshot)
         {
-            ApplySnapshot(guest, pData);
+            ApplySnapshot(guest, pData);
+            ReconcileMeaCulpaAcrossPlayers();
             return;
         }
 

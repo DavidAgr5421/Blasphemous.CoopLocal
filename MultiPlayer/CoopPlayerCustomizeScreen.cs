@@ -246,11 +246,75 @@ internal sealed class CoopPlayerCustomizeScreen
         });
     }
 
+    /// <summary>
+    /// Online join flow: allows cycling devices on each page while requiring any controller player
+    /// to bind a physical gamepad ("Press any gamepad button for Player N") before continuing.
+    /// </summary>
+    private sealed class OnlineJoinDevices : ICoopCustomizeBinding
+    {
+        private readonly OnlineLocalPlayer[] drafts;
+
+        internal OnlineJoinDevices(OnlineLocalPlayer[] drafts)
+        {
+            this.drafts = drafts;
+        }
+
+        public string Label(int page)
+        {
+            if (page < 0 || page >= drafts.Length) return "";
+            if (IsController(page)) return CoopPlayerListScreen.ControllerLabel(drafts[page].JoystickKey);
+            return OnlineLocalPlayers.DeviceName(drafts[page].Device);
+        }
+
+        public bool Cycle(int page, int dir)
+        {
+            if (page < 0 || page >= drafts.Length) return false;
+            OnlineLocalDevice[] devices = new OnlineLocalDevice[drafts.Length];
+            for (int i = 0; i < drafts.Length; i++) devices[i] = drafts[i].Device;
+            OnlineLocalDevice next = OnlineDeviceRules.Cycle(devices, page, dir);
+            if (next == drafts[page].Device) return false;
+            drafts[page].Device = next;
+            drafts[page].JoystickKey = "";
+            return true;
+        }
+
+        public bool IsController(int page)
+        {
+            return page >= 0 && page < drafts.Length && OnlineLocalPlayers.PadIndexOf(drafts[page].Device) >= 0;
+        }
+
+        public bool IsBound(int page)
+        {
+            return IsController(page)
+                && !string.IsNullOrEmpty(drafts[page].JoystickKey)
+                && Player2Pad.FindJoystickByKey(drafts[page].JoystickKey) != null;
+        }
+
+        public string TryBind(int page, string joystickKey)
+        {
+            if (page < 0 || page >= drafts.Length || string.IsNullOrEmpty(joystickKey))
+                return CoopLoc.T("Mando no válido", "Invalid gamepad");
+            for (int i = 0; i < drafts.Length; i++)
+            {
+                if (i != page && IsController(i) && drafts[i].JoystickKey == joystickKey)
+                    return CoopLoc.T($"Ese mando ya está asignado al Jugador {i + 1}", $"That gamepad is already assigned to Player {i + 1}");
+            }
+            drafts[page].JoystickKey = joystickKey;
+            return null;
+        }
+    }
+
     internal void Begin(CoopCustomizeRequest req)
     {
         if (req == null || req.Players == null || req.Players.Length == 0) return;
         request = req;
         drafts = req.Players;
+        if (request.Mode == CoopCustomizeMode.OnlineJoin)
+        {
+            // Ask each controller player to assign their physical gamepad on every room join.
+            for (int i = 0; i < drafts.Length; i++) drafts[i].JoystickKey = "";
+            if (request.Devices == null) request.Devices = new OnlineJoinDevices(drafts);
+        }
         page = Mathf.Clamp(req.StartPage, 0, drafts.Length - 1);
         selected = page == req.StartPage && req.StartPage > 0 ? RowConfirm : RowName;
         editingName = false;
@@ -341,7 +405,6 @@ internal sealed class CoopPlayerCustomizeScreen
             }
             case RowDevice:
             {
-                if (Binding != null) { Sfx("event:/SFX/UI/ChangeTab"); return; } // fixed by the player list; Enter re-binds the gamepad
                 if (request.Devices != null)
                 {
                     if (!request.Devices.Cycle(page, dir)) { Sfx("event:/SFX/UI/ChangeTab"); return; }
@@ -621,7 +684,21 @@ internal sealed class CoopPlayerCustomizeScreen
         values[RowName].text = editingName ? $"[ {name} ]  (Enter)" : $"[ {name} ]";
         values[RowColor].text = selected == RowColor ? $"◄  {pal.Name}  ►" : pal.Name;
         values[RowSkin].text = selected == RowSkin ? $"◄  {CoopGameConfig.GetSkinDisplayName(p.SkinId)}  ►" : CoopGameConfig.GetSkinDisplayName(p.SkinId);
-        if (Binding != null)
+        if (request.Mode == CoopCustomizeMode.OnlineJoin)
+        {
+            if (selected == RowDevice && Binding != null && Binding.IsController(page))
+            {
+                string bindHint = Binding.IsBound(page)
+                    ? CoopLoc.T("Enter: reasignar", "Enter: rebind")
+                    : CoopLoc.T("Enter: asignar", "Enter: bind");
+                values[RowDevice].text = $"◄  {device}  ►   [{bindHint}]";
+            }
+            else
+            {
+                values[RowDevice].text = selected == RowDevice ? $"◄  {device}  ►" : device;
+            }
+        }
+        else if (Binding != null)
             values[RowDevice].text = selected == RowDevice && Binding.IsController(page)
                 ? $"{device}   [{CoopLoc.T("Enter: reasignar", "Enter: rebind")}]"
                 : device;

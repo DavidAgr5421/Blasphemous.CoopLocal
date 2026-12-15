@@ -223,6 +223,24 @@ internal static class Player2Pad
         return joysticks[index];
     }
 
+    /// <summary>Resolves the physical gamepad assigned to an online local player, preferring its bound JoystickKey.</summary>
+    internal static Rewired.Joystick ResolveOnlinePad(OnlineLocalPlayer player)
+    {
+        if (player == null) return null;
+        if (player.Device == OnlineLocalDevice.Auto)
+        {
+            return GetPadForSlot(0) ?? Pad;
+        }
+        int padIdx = OnlineLocalPlayers.PadIndexOf(player.Device);
+        if (padIdx < 0) return null;
+        if (!string.IsNullOrEmpty(player.JoystickKey))
+        {
+            Rewired.Joystick bound = FindJoystickByKey(player.JoystickKey);
+            if (bound != null) return bound;
+        }
+        return GetJoystickByIndex(padIdx);
+    }
+
     internal static Rewired.Joystick Pad
     {
         get
@@ -246,7 +264,7 @@ internal static class Player2Pad
             if (joysticks == null || joysticks.Count == 0) return null;
             Rewired.Joystick slotPad = GetPadForSlot(0);
             if (slotPad != null) return slotPad;
-            return joysticks[0];
+            return CoopGameConfig.IsCoopEnabled ? null : joysticks[0];
         }
     }
 
@@ -543,8 +561,7 @@ internal static class Player2Pad
             }
         }
         bool backPressed = !GetStartHeld(pad) && ButtonDown(pad, "Back", "Select", "View", "Share", "Touchpad Button", "TouchpadButton", "Touchpad", "Menu", "Menu Button");
-        bool startPressed = !ButtonHeld(pad, "Back", "Select", "View", "Share") && GetStartDown(pad);
-        return backPressed || startPressed;
+        return backPressed;
     }
     internal static bool GetMenuHeld(Rewired.Joystick pad, int slotIndex = -1)
     {
@@ -558,8 +575,7 @@ internal static class Player2Pad
             }
         }
         bool backHeld = !GetStartHeld(pad) && ButtonHeld(pad, "Back", "Select", "View", "Share", "Touchpad Button", "TouchpadButton", "Touchpad", "Menu", "Menu Button");
-        bool startHeld = !ButtonHeld(pad, "Back", "Select", "View", "Share") && GetStartHeld(pad);
-        return backHeld || startHeld;
+        return backHeld;
     }
     internal static bool GetButtonDownMapped(Rewired.Joystick pad, string mapped)
     {

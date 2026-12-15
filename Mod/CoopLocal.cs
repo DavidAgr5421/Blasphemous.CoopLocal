@@ -440,6 +440,8 @@ public class CoopLocal : BlasMod
 
         }
 
+        DoorTransitionGuard.MarkArrivalDoors(autoEnterDoors);
+
     }
 
 
@@ -794,22 +796,49 @@ public class CoopLocal : BlasMod
     private static Vector3 GetSafeGuestArrivalPosition(Penitent p1, int slot, Tools.Level.Interactables.Door[] autoEnterDoors)
     {
         Vector3 p1Pos = p1.transform.position;
-        if (autoEnterDoors != null)
+        float forward = (p1.Status != null && p1.Status.Orientation == EntityOrientation.Left) ? -1f : 1f;
+        Vector3 candidate = p1Pos + new Vector3(forward * (0.35f * slot), 0f, 0f);
+
+        bool overlapsAutoDoor = InteractableSensors.IsPointInAnyDoorSensor(autoEnterDoors, candidate);
+        if (!overlapsAutoDoor && HasSolidGroundBelow(candidate) && !HasSolidWallBetween(p1Pos, candidate))
         {
-            for (int i = 0; i < autoEnterDoors.Length; i++)
-            {
-                var door = autoEnterDoors[i];
-                if (door == null) continue;
-                float dist = Vector2.Distance(p1Pos, door.transform.position);
-                if (dist <= 3.5f)
-                {
-                    float dirX = (p1Pos.x >= door.transform.position.x) ? 1f : -1f;
-                    float safeX = door.transform.position.x + dirX * (3.2f + 0.5f * slot);
-                    return new Vector3(safeX, p1Pos.y, p1Pos.z);
-                }
-            }
+            return candidate;
         }
+
         return new Vector3(p1Pos.x, p1Pos.y, p1Pos.z);
+    }
+
+    private static bool HasSolidGroundBelow(Vector3 pos)
+    {
+        Vector2 origin = new Vector2(pos.x, pos.y + 0.5f);
+        RaycastHit2D[] hits = Physics2D.RaycastAll(origin, Vector2.down, 2.0f);
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Collider2D col = hits[i].collider;
+            if (col == null || col.isTrigger) continue;
+            if (col.GetComponentInParent<Penitent>() != null) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool HasSolidWallBetween(Vector3 from, Vector3 to)
+    {
+        Vector2 a = new Vector2(from.x, from.y + 0.5f);
+        Vector2 b = new Vector2(to.x, to.y + 0.5f);
+        Vector2 delta = b - a;
+        float dist = delta.magnitude;
+        if (dist <= 0.01f) return false;
+
+        RaycastHit2D[] hits = Physics2D.RaycastAll(a, delta / dist, dist);
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Collider2D col = hits[i].collider;
+            if (col == null || col.isTrigger) continue;
+            if (col.GetComponentInParent<Penitent>() != null) continue;
+            return true;
+        }
+        return false;
     }
 
     internal static void RebuildCoopHud()

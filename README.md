@@ -56,10 +56,10 @@ All players in an online session must run the **same mod version**. Manual instr
 
 1. From the save-slot screen, open **Co-op Match Configuration** and choose the player count and input device (keyboard / gamepad / online) for each slot.
 2. **Online play:** the host sets slots to **Online** (or opens the room mid-game via `Tab` / `Start + Back`); guests press **`U`** (or click the Join button) to enter the **Room Code** (press `Enter` to type, `Ctrl+V` to paste, then **Connect**).
-3. Online guests customize their **name, color, and skin** before joining.
-4. **Individual Pause:** each guest (`P2–P4`) opens their own pause menu to rebind controls.
-5. **Host Menu (`P1`):** `Tab` on keyboard, or `Start + Back` on gamepad, to open/close the Steam room mid-game, copy the room code, or rebind controls.
-6. **`F9` — Swap Keyboard/Gamepad:** swaps keyboard and gamepad between **local** players on that PC.
+3. Online guests customize their **name, color, skin, and input device** before joining (any player in controller mode is prompted to press a button on their gamepad to bind it).
+4. **Individual Pause:** each guest (`P2–P4`) opens their own pause menu (`Start` / `I`) to rebind controls, switch the **Camera (`F10`)** or **Keyboard (`F9`)** player, or customize their look.
+5. **Host Menu (`P1`):** `Tab` on keyboard, or `Start + Back` on gamepad, to open/close the Steam room mid-game, copy the room code, switch Camera/Keyboard, or rebind controls.
+6. **`F9` & `F10` — Camera & Keyboard Changers (enabled by default):** `F9` swaps keyboard and gamepad between **local** players on that PC; `F10` cycles the camera target (All / P1 / P2 / P3 / P4). Both are always enabled even when `DebugMode = false`, and are also available in the co-op pause menu.
 
 ### Default Guest Controls (Keyboard)
 
@@ -79,7 +79,7 @@ On gamepad: Attack `X`, Jump `A`, Dash `RT`, Parry `LB`, Heal `RB`, Interact `Y`
 |---|---|---|
 | `DebugMode` | `false` | Master switch for debug tools. When `false`, no debug hotkeys or overlays are active. |
 | `UiEditors` | `true` | UI editors: `F4` (font size), `F7` (HUD), `F11` (menu position/scale). |
-| `CameraChanger` | `true` | `F10`: cycle camera target. |
+| `CameraChanger` | `true` | `F10`: cycle camera target (enabled by default even with `DebugMode = false`). |
 | `AdminTools` | `true` | `F2` bosses, `F5` dummy, `F6` max fervour, `F8` debug menu, `F10+2/3/4` add/remove players. |
 | `AutoUpdate` | `true` | Checks GitHub Releases at startup and offers in-game update installation on exit. |
 
@@ -153,10 +153,10 @@ Todos los jugadores de una partida en línea deben tener **la misma versión** d
 
 1. Desde la pantalla de ranuras de guardado abre la **configuración de partida** y elige el número de jugadores y el dispositivo (teclado / mando / online) de cada uno.
 2. **En línea:** el anfitrión marca puestos como **En línea** (o abre la sala en plena partida con `Tab` / `Start + Back`); los demás pulsan **`U`** (o el botón de unirse) para introducir el **Código de sala** (`Enter` para escribir, `Ctrl+V` para pegar, y luego **Conectarse**).
-3. Los puestos online eligen su **nombre, color y skin** antes de entrar.
-4. **Pausa individual:** cada jugador (`P2–P4`) abre su propio menú de pausa para reasignar controles.
-5. **Menú del anfitrión (`P1`):** `Tab` en teclado, o `Start + Back` en mando, para abrir/cerrar la sala online en plena partida, copiar el código o reasignar controles.
-6. **`F9` — cambiar teclado/mando:** intercambia el teclado y el mando entre los jugadores **locales** de esa PC.
+3. Los puestos online eligen su **nombre, color, skin y dispositivo de control** antes de entrar (a cada jugador con mando se le pedirá pulsar un botón de su mando para asignarlo).
+4. **Pausa individual:** cada jugador (`P2–P4`) abre su propio menú de pausa (`Start` / `I`) para reasignar controles, cambiar **Cámara (`F10`)** o **Teclado (`F9`)**, o editar su aspecto.
+5. **Menú del anfitrión (`P1`):** `Tab` en teclado, o `Start + Back` en mando, para abrir/cerrar la sala online en plena partida, copiar el código, cambiar Cámara/Teclado o reasignar controles.
+6. **`F9` y `F10` — Cámara y Teclado (activos por defecto):** `F9` intercambia el teclado y el mando entre los jugadores **locales** de esa PC; `F10` cambia el objetivo de la cámara (Todos / P1 / P2 / P3 / P4). Ambos funcionan siempre aunque `DebugMode = false`, y también están en el menú de pausa cooperativo.
 
 ### Controles por defecto de los jugadores invitados (teclado)
 
@@ -176,7 +176,7 @@ En mando: Ataque `X`, Salto `A`, Dash `RT`, Parry `LB`, Curar `RB`, Interactuar 
 |---|---|---|
 | `DebugMode` | `false` | Interruptor maestro de las herramientas de depuración. Apagado = no hay teclas ni textos de depuración. |
 | `UiEditors` | `true` | Editores de interfaz: `F4` (tamaño de texto), `F7` (HUD), `F11` (posición/escala de menús). |
-| `CameraChanger` | `true` | `F10`: cambia el objetivo de la cámara. |
+| `CameraChanger` | `true` | `F10`: cambia el objetivo de la cámara (activo por defecto incluso con `DebugMode = false`). |
 | `AdminTools` | `true` | `F2` jefes, `F5` dummy, `F6` fervor máximo, `F8` menú debug, `F10+2/3/4` conectar/desconectar jugadores. |
 | `AutoUpdate` | `true` | Al abrir el juego comprueba si hay una versión nueva en GitHub y te ofrece instalarla al cerrar el juego. |
 

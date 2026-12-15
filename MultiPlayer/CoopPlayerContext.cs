@@ -365,7 +365,7 @@ internal static class CoopPlayers
                     if (ctx.Penitent != null) { purgeGuest = ctx; break; }
                 }
             }
-            if (purgeGuest != null && purgeGuest.Penitent != null && (Player2PurgePoints.CloneRect == null || Player2PurgePoints.IconRect == null))
+            if (purgeGuest != null && purgeGuest.Penitent != null && Player2PurgePoints.CloneRect == null)
             {
                 Player2PurgePoints.DataSlot = purgeGuest.Index;
                 Player2PurgePoints.EnsureCreated(purgeGuest.Penitent);

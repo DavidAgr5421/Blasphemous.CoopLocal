@@ -360,6 +360,7 @@ internal static class Player2PurgePoints
     private static readonly FieldInfo GameplayWidgetPurgePointsField =
         Reflect.Field(typeof(Gameplay.UI.Widgets.GameplayWidget), "purgePoints");
     private static readonly FieldInfo PurgePointsTextField = Reflect.Field(typeof(PlayerPurgePoints), "text");
+    private static readonly FieldInfo PurgePointsBackgroundField = Reflect.Field(typeof(PlayerPurgePoints), "background");
 
     // Round 45: final position, re-confirmed by the user via live Player2HudPositionTuner testing
     // (moved from the original bottom-left placement to sit with the rest of P2's HUD block).
@@ -466,6 +467,15 @@ internal static class Player2PurgePoints
                 }
             }
             DashParryDebugLog.Log($"Player2PurgePoints.EnsureCreated: '{textParent.name}' children (looking for the coin/tears icon): {siblingLog}");
+        }
+        if (iconSprite == null && original != null && PurgePointsBackgroundField != null)
+        {
+            Image origBg = PurgePointsBackgroundField.GetValue(original) as Image;
+            if (origBg != null && origBg.sprite != null)
+            {
+                iconSprite = origBg.sprite;
+                iconColor = origBg.color;
+            }
         }
 
         // Icon created FIRST so the text (created after) ends up as the later sibling and renders

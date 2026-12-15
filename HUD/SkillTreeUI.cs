@@ -22,6 +22,7 @@ internal static class SkillTreeUIHelper
     internal static readonly FieldInfo CachedSkillsField = Reflect.Field(typeof(NewInventory_LayoutSkill), "cachedSkills");
     internal static readonly FieldInfo CurrentSelectedField = Reflect.Field(typeof(NewInventory_LayoutSkill), "currentSelected");
     internal static readonly FieldInfo InEditModeField = Reflect.Field(typeof(NewInventory_LayoutSkill), "inEditMode");
+    private static readonly FieldInfo CurrentLayoutField = Reflect.Field(typeof(NewInventoryWidget), "currentLayout");
     internal static readonly FieldInfo PurgeControlField = Reflect.Field(typeof(NewInventory_LayoutSkill), "purgeControl");
     internal static readonly FieldInfo PurgeTextField = Reflect.Field(typeof(PlayerPurgePoints), "text");
     internal static readonly FieldInfo MaxTierField = Reflect.Field(typeof(NewInventory_LayoutSkill), "maxTier");
@@ -96,6 +97,30 @@ internal static class SkillTreeUIHelper
         return currentPurge >= skill.cost;
     }
 
+    internal static bool IsInAltarEditMode(NewInventoryWidget widget)
+    {
+        if (widget == null || CurrentLayoutField == null || InEditModeField == null) return false;
+        if (CurrentLayoutField.GetValue(widget) is NewInventory_LayoutSkill skillLayout && skillLayout != null)
+        {
+            return (bool)InEditModeField.GetValue(skillLayout);
+        }
+        return false;
+    }
+
+    internal static void InvokeLoadingFx(NewInventory_LayoutSkill layout, bool play)
+    {
+        if (layout == null || LoadingFxField == null) return;
+        MethodInfo method = play ? PlayLoadingFxMethod : StopLoadingFxMethod;
+        if (method == null) return;
+        object ev = LoadingFxField.GetValue(layout);
+        object[] args = new object[] { ev };
+        method.Invoke(layout, args);
+        if (args[0] != null)
+        {
+            LoadingFxField.SetValue(layout, args[0]);
+        }
+    }
+
     internal static void RefreshP2PurgeDisplay(NewInventory_LayoutSkill instance)
     {
         MenuPurgeDisplaySync.RefreshAllMenuPurgeCounters();
@@ -115,6 +140,14 @@ internal static class SkillTreeUIHelper
 [HarmonyPatch(typeof(NewInventory_LayoutSkill), "ShowLayout")]
 internal static class SkillLayout_ShowLayout_P2_Patch
 {
+    private static void Prefix(NewInventoryWidget.TabType tabType)
+    {
+        if (tabType == NewInventoryWidget.TabType.Abilities)
+        {
+            Player2StatsSync.ReconcileMeaCulpaAcrossPlayers();
+        }
+    }
+
     private static void Postfix(NewInventory_LayoutSkill __instance, NewInventoryWidget.TabType tabType, bool editMode)
     {
         if (tabType != NewInventoryWidget.TabType.Abilities)
@@ -132,15 +165,23 @@ internal static class SkillLayout_ShowLayout_P2_Patch
         SwordElementalUpgrades.ApplyDescPanelTransform(SkillTreeUIHelper.LayoutDescriptionField?.GetValue(__instance) as NewInventory_Description);
         SkillTreeUIHelper.LogTreeRects(__instance);
 
+        Player2StatsSync.ReconcileMeaCulpaAcrossPlayers();
+
         var maxTier = SkillTreeUIHelper.MaxTierField?.GetValue(__instance) as Text;
+        int activeIdx = Player2MenuView.ActivePlayerIndex;
+        Penitent activePenitent = activeIdx > 0 ? CoopPlayerRegistry.GetPenitent(activeIdx) : Core.Logic?.Penitent;
+        float mea = activeIdx > 0 && activePenitent != null
+            ? activePenitent.Stats.MeaCulpa.Final
+            : (Core.SkillManager != null ? Core.SkillManager.GetCurrentMeaCulpa() : 0f);
         if (maxTier != null)
         {
-            int activeIdx = Player2MenuView.ActivePlayerIndex;
-            Penitent activePenitent = activeIdx > 0 ? CoopPlayerRegistry.GetPenitent(activeIdx) : null;
-            float mea = activeIdx > 0 && activePenitent != null
-                ? activePenitent.Stats.MeaCulpa.Final
-                : Core.SkillManager.GetCurrentMeaCulpa();
             maxTier.text = ((int)mea).ToString();
+        }
+
+        if (Main.CoopLocal != null)
+        {
+            float ownerPurge = (activePenitent?.Stats?.Purge != null) ? activePenitent.Stats.Purge.Current : -1f;
+            Blasphemous.ModdingAPI.ModLog.Info($"[SkillTree] ShowLayout owner=P{activeIdx + 1} editMode={editMode} meaCulpa={mea:F0} purge={ownerPurge:F0}", Main.CoopLocal);
         }
 
         if (Player2MenuView.IsSkillP2View)
@@ -196,8 +237,6 @@ internal static class SkillLayout_Update_P2_Patch
         // Editor HUD/Árbol (F7) abierto: el menú no recibe input (P1 vanilla ni P2)
         if (HudLayoutDebugEditor.IsOpen) return false;
 
-        if (!Player2MenuView.IsSkillP2View) return true; // P1 vanilla intacto
-
         bool inEditMode = (bool)SkillTreeUIHelper.InEditModeField.GetValue(__instance);
         if (!inEditMode) return false;
 
@@ -205,8 +244,12 @@ internal static class SkillLayout_Update_P2_Patch
         int currentSelected = (int)SkillTreeUIHelper.CurrentSelectedField.GetValue(__instance);
         if (cachedSkills == null || currentSelected < 0 || currentSelected >= cachedSkills.Count) return false;
 
+        int activeIdx = Player2MenuView.ActivePlayerIndex;
+        bool isGuestView = activeIdx > 0;
         string skillId = cachedSkills[currentSelected].GetSkillId();
-        bool canUnlock = SkillTreeUIHelper.CanUnlockWithPointsP2(skillId);
+        bool canUnlock = isGuestView
+            ? SkillTreeUIHelper.CanUnlockWithPointsP2(skillId)
+            : (Core.SkillManager != null && Core.SkillManager.CanUnlockSkill(skillId));
 
         float timePressing = (float)SkillTreeUIHelper.TimePressingField.GetValue(__instance);
         float timeToUnlock = (float)SkillTreeUIHelper.TimeToUnlockField.GetValue(__instance);
@@ -220,57 +263,80 @@ internal static class SkillLayout_Update_P2_Patch
 
         if (canUnlock)
         {
-            int activeIdx = Player2MenuView.ActivePlayerIndex;
-            Penitent activePenitent = CoopPlayerRegistry.GetPenitent(activeIdx);
-            bool guestAttackHeld = Player2Input.GetAttackHeld(activeIdx);
-            bool holdingBuy = (rewired != null && rewired.GetButton(52)) || guestAttackHeld;
+            bool ownerUsesKb = (activeIdx == Player2Input.ActiveKeyboardPlayerIndex);
+            bool rewiredBuy = rewired != null && (rewired.GetButton(52) || rewired.GetButton(50));
+            bool ownerAttack = Player2Input.GetAttackHeld(activeIdx);
+            bool ownerJump = Player2Input.GetJumpHeld(activeIdx);
+            bool ownerEnter = ownerUsesKb && (Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.KeypadEnter) || Input.GetKey(KeyCode.Space));
+            bool holdingBuy = rewiredBuy || ownerAttack || ownerJump || ownerEnter;
+
             if (holdingBuy)
             {
                 timePressing += Time.unscaledDeltaTime;
                 SkillTreeUIHelper.TimePressingField.SetValue(__instance, timePressing);
-                var ev = (FMOD.Studio.EventInstance)SkillTreeUIHelper.LoadingFxField.GetValue(__instance);
-                SkillTreeUIHelper.PlayLoadingFxMethod?.Invoke(__instance, new object[] { ev });
+                SkillTreeUIHelper.InvokeLoadingFx(__instance, play: true);
                 if (timePressing >= timeToUnlock)
                 {
                     SkillTreeUIHelper.TimePressingField.SetValue(__instance, 0f);
-                    var skill = Core.SkillManager.GetSkill(skillId);
-                    float cost = skill != null ? skill.cost : 0f;
-                    if (activePenitent != null && activePenitent.Stats != null && activePenitent.Stats.Purge != null)
+                    bool unlocked = false;
+                    if (!isGuestView)
                     {
-                        float currentPurge = Mathf.Clamp(activePenitent.Stats.Purge.Current, 0f, 9999999f);
-                        if (currentPurge >= cost)
+                        unlocked = Core.SkillManager != null && Core.SkillManager.UnlockSkill(skillId);
+                        if (unlocked && Main.CoopLocal != null)
                         {
-                            activePenitent.Stats.Purge.Current = Mathf.Max(0f, currentPurge - cost);
+                            Blasphemous.ModdingAPI.ModLog.Info($"[SkillTree] P1 unlocked '{skillId}'", Main.CoopLocal);
                         }
                     }
-                    Player2SkillManager.SetUnlocked(activeIdx, skillId, true);
-                    Player2SkillManager.Persist();
-                    if (CoopGameConfig.EnableElementalUpgrades && SwordElementalUpgrades.IsElementalSkill(skillId))
+                    else
                     {
-                        SwordElementalUpgrades.GrantMatchingHeartOnUnlock(skillId, isPlayer2: true, playerIndex: activeIdx);
+                        Penitent activePenitent = CoopPlayerRegistry.GetPenitent(activeIdx);
+                        var skill = Core.SkillManager != null ? Core.SkillManager.GetSkill(skillId) : null;
+                        float cost = skill != null ? skill.cost : 0f;
+                        if (activePenitent != null && activePenitent.Stats != null && activePenitent.Stats.Purge != null)
+                        {
+                            float currentPurge = Mathf.Clamp(activePenitent.Stats.Purge.Current, 0f, 9999999f);
+                            if (currentPurge >= cost)
+                            {
+                                activePenitent.Stats.Purge.Current = Mathf.Max(0f, currentPurge - cost);
+                            }
+                        }
+                        Player2SkillManager.SetUnlocked(activeIdx, skillId, true);
+                        Player2SkillManager.Persist();
+                        if (CoopGameConfig.EnableElementalUpgrades && SwordElementalUpgrades.IsElementalSkill(skillId))
+                        {
+                            SwordElementalUpgrades.GrantMatchingHeartOnUnlock(skillId, isPlayer2: true, playerIndex: activeIdx);
+                        }
+                        if (activePenitent != null)
+                        {
+                            Player2StatsSync.SaveCurrentVitals(activePenitent, activeIdx);
+                        }
+                        unlocked = true;
+                        if (Main.CoopLocal != null)
+                        {
+                            Blasphemous.ModdingAPI.ModLog.Info($"[SkillTree] P{activeIdx + 1} unlocked '{skillId}'", Main.CoopLocal);
+                        }
                     }
-                    if (activePenitent != null)
+
+                    if (unlocked)
                     {
-                        Player2StatsSync.SaveCurrentVitals(activePenitent, activeIdx);
+                        SkillTreeUIHelper.RefreshP2PurgeDisplay(__instance);
+                        SkillTreeUIHelper.UpdateAllSkillsMethod?.Invoke(__instance, null);
+                        SkillTreeUIHelper.SelectSkillMethod?.Invoke(__instance, new object[] { currentSelected, false });
+                        string snd = (string)SkillTreeUIHelper.SoundUnlockField.GetValue(__instance);
+                        if (Core.Audio != null && !string.IsNullOrEmpty(snd)) Core.Audio.PlayOneShot(snd);
+                        SkillTreeUIHelper.InvokeLoadingFx(__instance, play: false);
                     }
-                    SkillTreeUIHelper.RefreshP2PurgeDisplay(__instance);
-                    SkillTreeUIHelper.UpdateAllSkillsMethod?.Invoke(__instance, null);
-                    SkillTreeUIHelper.SelectSkillMethod?.Invoke(__instance, new object[] { currentSelected, false });
-                    string snd = (string)SkillTreeUIHelper.SoundUnlockField.GetValue(__instance);
-                    Core.Audio.PlayOneShot(snd);
-                    var ev2 = (FMOD.Studio.EventInstance)SkillTreeUIHelper.LoadingFxField.GetValue(__instance);
-                    SkillTreeUIHelper.StopLoadingFxMethod?.Invoke(__instance, new object[] { ev2 });
                 }
             }
             else
             {
+                if (timePressing > 0f) SkillTreeUIHelper.InvokeLoadingFx(__instance, play: false);
                 SkillTreeUIHelper.TimePressingField.SetValue(__instance, 0f);
-                var ev = (FMOD.Studio.EventInstance)SkillTreeUIHelper.LoadingFxField.GetValue(__instance);
-                SkillTreeUIHelper.StopLoadingFxMethod?.Invoke(__instance, new object[] { ev });
             }
         }
         else
         {
+            if (timePressing > 0f) SkillTreeUIHelper.InvokeLoadingFx(__instance, play: false);
             SkillTreeUIHelper.TimePressingField.SetValue(__instance, 0f);
         }
 

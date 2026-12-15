@@ -60,6 +60,7 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
     // Estado de Electricidad (umbral -> congelamiento)
     private int electricHitCount;
     private int lastElectricHitFrame = -1;
+    private float lastElectricHitTime = -999f;
     private Penitent lastElectricAttacker;
     private bool electricFrozen;
     private Coroutine electricFreezeRoutine;
@@ -550,13 +551,15 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
     // Electricidad: N golpes -> congelar al enemigo (host-only)
     // ---------------------------------------------------------------------
     private int lastElectricFxFrame = -1;
+    private float lastElectricFxTime = -999f;
     private Penitent lastElectricFxAttacker;
 
     // Chispas de relámpago en el enemigo golpeado + daño eléctrico extra por golpe.
     private void ApplyElectricHitEffects(Enemy target, Penitent attacker, int tier)
     {
-        if (lastElectricFxAttacker == attacker && lastElectricFxFrame == Time.frameCount) return;
+        if (lastElectricFxAttacker == attacker && (lastElectricFxFrame == Time.frameCount || Time.time - lastElectricFxTime < 0.12f)) return;
         lastElectricFxFrame = Time.frameCount;
+        lastElectricFxTime = Time.time;
         lastElectricFxAttacker = attacker;
         enemy = target;
 
@@ -569,7 +572,7 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
             float dmg = SwordElementalUpgrades.GetElectricoHitDamage(tier, maxHp, IsBossEnemy(target, maxHp));
             if (dmg > 0f && !EnemyDamageArea_TakeDamage_ElementalStatus_Patch.IsApplyingStatusDamage)
             {
-                DealDirectStatusDamage(dmg, "", isPoison: false, isBurst: false, numberColor: new Color(0.45f, 0.9f, 1f, 1f), killerOverride: attacker);
+                DealDirectStatusDamage(dmg, "", isPoison: false, isBurst: false, numberColor: new Color(0.45f, 0.9f, 1f, 1f), killerOverride: attacker, skipHitStun: true);
             }
         }
         catch (Exception ex) { DashParryDebugLog.Log("[Electric] ERROR daño extra: " + ex.Message); }
@@ -591,8 +594,9 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
 
         if (!fromArc)
         {
-            if (lastElectricAttacker == attacker && lastElectricHitFrame == Time.frameCount) return;
+            if (lastElectricAttacker == attacker && (lastElectricHitFrame == Time.frameCount || Time.time - lastElectricHitTime < 0.12f)) return;
             lastElectricHitFrame = Time.frameCount;
+            lastElectricHitTime = Time.time;
             lastElectricAttacker = attacker;
         }
 
@@ -608,7 +612,7 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
             return;
         }
 
-        electricHitCount += Mathf.Max(1, hitWeight);
+        electricHitCount += 1;
         DashParryDebugLog.LogVerbose($"[Electric] golpe {electricHitCount}/{threshold} en {target.name} (tier {tier})");
         if (electricHitCount < threshold)
         {
@@ -1155,7 +1159,7 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
         catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemyElementalStatusController.cs:1124"); }
     }
 
-    private void DealDirectStatusDamage(float amount, string audioId, bool isPoison, bool isBurst, Color? numberColor = null, Penitent killerOverride = null)
+    private void DealDirectStatusDamage(float amount, string audioId, bool isPoison, bool isBurst, Color? numberColor = null, Penitent killerOverride = null, bool skipHitStun = false)
     {
         if (enemy == null || enemy.Status.Dead || amount <= 0f) return;
 
@@ -1195,7 +1199,15 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
                 catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemyElementalStatusController.cs:1164"); }
             }
 
-            if (!willBeLethal || (!enemy.Status.Dead && enemy.Stats?.Life != null && enemy.Stats.Life.Current > 0f))
+            if (!willBeLethal && skipHitStun)
+            {
+                // Subtract chip damage directly without calling enemy.Damage(...), which fires Entity.OnDamaged -> EnemyHitStun/displacement.
+                if (enemy.Stats?.Life != null && lifeBefore > 0f)
+                {
+                    enemy.Stats.Life.Current = Mathf.Max(1f, lifeBefore - amount);
+                }
+            }
+            else if (!willBeLethal || (!enemy.Status.Dead && enemy.Stats?.Life != null && enemy.Stats.Life.Current > 0f))
             {
                 try
                 {
@@ -1229,11 +1241,14 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
             }
 
             // 4. Parpadeo de shader (protegido con try-catch para no fallar en enemigos sin material/renderers)
-            try
+            if (!skipHitStun)
             {
-                enemy.GetComponentInChildren<MasterShaderEffects>()?.DamageEffectBlink(0f, 0.12f);
+                try
+                {
+                    enemy.GetComponentInChildren<MasterShaderEffects>()?.DamageEffectBlink(0f, 0.12f);
+                }
+                catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemyElementalStatusController.cs:1205"); }
             }
-            catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemyElementalStatusController.cs:1205"); }
 
             // 5. Destello de color sobre los sprites del enemigo
             PulseEnemyColor(isPoison ? new Color(0.35f, 1f, 0.45f, 1f) : (numberColor ?? new Color(1f, 0.25f, 0.3f, 1f)), 0.18f);

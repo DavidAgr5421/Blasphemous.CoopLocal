@@ -36,14 +36,14 @@ internal static class PrieDieuCoopSync
 
     public static bool IsKneeling { get; private set; }
 
-    private struct PlacementInfo
+    internal struct PlacementInfo
     {
         public Vector3 TargetPos;
         public EntityOrientation Orientation;
         public bool FlipX;
     }
 
-    private static PlacementInfo GetPlacementForSlot(int slot, Vector3 basePos)
+    internal static PlacementInfo GetPlacementForSlot(int slot, Vector3 basePos)
     {
         switch (slot)
         {
@@ -338,20 +338,32 @@ internal static class UIController_IsStopKneelPressed_Coop_Patch
 [HarmonyPatch(typeof(PrieDieu), "OnUse")]
 internal static class PrieDieu_OnUse_Patch
 {
-    private static void Prefix(PrieDieu __instance, Animator ___interactorAnimator, SpriteRenderer ___entityRenderer)
+    private static void Prefix(PrieDieu __instance, Animator ___interactorAnimator, SpriteRenderer ___entityRenderer, Animator ___interactableAnimator)
     {
         PrieDieuCoopSync.OnPrieDieuStart(__instance, ___interactorAnimator);
-        CoopHostPrieKneel.OnUse(__instance, ___interactorAnimator, ___entityRenderer);
+        CoopHostPrieKneel.OnUse(__instance, ___interactorAnimator, ___entityRenderer, ___interactableAnimator);
+    }
+}
+
+[HarmonyPatch(typeof(PrieDieu), "OnUpdate")]
+internal static class PrieDieu_OnUpdate_Patch
+{
+    private static void Postfix(PrieDieu __instance, Animator ___interactorAnimator, SpriteRenderer ___entityRenderer, Animator ___interactableAnimator)
+    {
+        if (PrieDieuCoopSync.IsKneeling && CoopNetworkManager.IsOnlineHost)
+        {
+            CoopHostPrieKneel.Sample(__instance, ___interactorAnimator, ___entityRenderer, ___interactableAnimator);
+        }
     }
 }
 
 [HarmonyPatch(typeof(PrieDieu), "PlayerReposition")]
 internal static class PrieDieu_PlayerReposition_Patch
 {
-    private static void Postfix(PrieDieu __instance, Animator ___interactorAnimator, SpriteRenderer ___entityRenderer)
+    private static void Postfix(PrieDieu __instance, Animator ___interactorAnimator, SpriteRenderer ___entityRenderer, Animator ___interactableAnimator)
     {
         PrieDieuCoopSync.OnPlayerReposition(__instance, ___interactorAnimator);
-        CoopHostPrieKneel.Sample(__instance, ___interactorAnimator, ___entityRenderer);
+        CoopHostPrieKneel.Sample(__instance, ___interactorAnimator, ___entityRenderer, ___interactableAnimator);
     }
 }
 

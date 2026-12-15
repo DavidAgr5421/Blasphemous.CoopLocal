@@ -247,15 +247,34 @@ public class CoopSessionRosterTests
         var chosen = new[]
         {
             new OnlineLocalPlayer { Name = "A", ColorIndex = 3, SkinId = "S1", Device = OnlineLocalDevice.Keyboard, Slot = 2 },
-            new OnlineLocalPlayer { Name = "B", ColorIndex = 5, SkinId = "S2", Device = OnlineLocalDevice.Pad1 },
+            new OnlineLocalPlayer { Name = "B", ColorIndex = 5, SkinId = "S2", Device = OnlineLocalDevice.Pad1, JoystickKey = "I:pad-1" },
         };
         OnlineLocalPlayers.SetPlayers(chosen);
         Assert.Equal(2, OnlineLocalPlayers.Count);
         Assert.Equal("B", OnlineLocalPlayers.All[1].Name);
         Assert.Equal(5, OnlineLocalPlayers.All[1].ColorIndex);
         Assert.Equal(OnlineLocalDevice.Pad1, OnlineLocalPlayers.All[1].Device);
+        Assert.Equal("I:pad-1", OnlineLocalPlayers.All[1].JoystickKey);
         Assert.Equal(-1, OnlineLocalPlayers.All[0].Slot);
         Assert.NotSame(chosen[0], OnlineLocalPlayers.All[0]);
+        OnlineLocalPlayers.Clear();
+    }
+
+    [Fact]
+    public void CycleKeyboard_SwapsDeviceAndJoystickKey()
+    {
+        OnlineLocalPlayers.SetPlayers(new[]
+        {
+            new OnlineLocalPlayer { Name = "A", Device = OnlineLocalDevice.Keyboard, JoystickKey = "" },
+            new OnlineLocalPlayer { Name = "B", Device = OnlineLocalDevice.Pad1, JoystickKey = "I:pad-b" },
+        });
+
+        Assert.True(OnlineLocalPlayers.CycleKeyboard(out int holder));
+        Assert.Equal(1, holder);
+        Assert.Equal(OnlineLocalDevice.Pad1, OnlineLocalPlayers.All[0].Device);
+        Assert.Equal("I:pad-b", OnlineLocalPlayers.All[0].JoystickKey);
+        Assert.Equal(OnlineLocalDevice.Keyboard, OnlineLocalPlayers.All[1].Device);
+        Assert.Equal("", OnlineLocalPlayers.All[1].JoystickKey);
         OnlineLocalPlayers.Clear();
     }
 

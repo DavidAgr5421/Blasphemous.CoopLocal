@@ -4,6 +4,8 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using DG.Tweening;
+using Framework.Managers;
+using Gameplay.GameControllers.Penitent;
 using HarmonyLib;
 using Tools.Level;
 using Tools.Level.Interactables;
@@ -114,15 +116,30 @@ internal static class InputNotifier_Hide_ClientPrompt_Patch
 /// </summary>
 internal static class CoopClientPrieKneel
 {
-    private const int KneelSlot = 0; // host's P1 (only host P1 uses are sampled host-side)
+    private const int HostMainSlot = 0;
     private const float TimeoutSeconds = 120f;
     private static readonly FieldInfo AnimatorField = Reflect.Field(typeof(Interactable), "interactorAnimator");
+    private static readonly FieldInfo ShrineAnimatorField = Reflect.Field(typeof(Interactable), "interactableAnimator");
 
-    private static GameObject clone;
-    private static Animator cloneAnim;
+    private struct KneelClone
+    {
+        public GameObject Go;
+        public Animator Anim;
+        public SpriteRenderer Sr;
+    }
+
+    private static readonly Dictionary<int, KneelClone> clones = new Dictionary<int, KneelClone>();
+    private static readonly HashSet<int> hiddenSlots = new HashSet<int>();
     private static string cloneKey;
     private static int cloneScene;
     private static float lastPacket;
+
+    private static PrieDieu FindPrieDieu(string key)
+    {
+        foreach (PrieDieu p in UnityEngine.Object.FindObjectsOfType<PrieDieu>())
+            if (p != null && CoopOnlineSync.PrieKey(p) == key) return p;
+        return null;
+    }
 
     internal static void Receive(byte[] data)
     {
@@ -141,63 +158,138 @@ internal static class CoopClientPrieKneel
         if (kind == 2) { End(); return; }
 
         lastPacket = Time.unscaledTime;
-        if (clone == null || cloneKey != key)
+
+        if (kind == 3)
         {
-            End();
-            if (!Create(key, flip)) return;
+            PrieDieu prie = FindPrieDieu(key);
+            Animator shrineAnim = prie != null ? ShrineAnimatorField?.GetValue(prie) as Animator : null;
+            if (shrineAnim != null && shrineAnim.gameObject.activeInHierarchy && shrineAnim.isActiveAndEnabled && hash != 0)
+            {
+                shrineAnim.Play(hash, 0, norm);
+            }
+            return;
         }
-        if (cloneAnim != null) cloneAnim.Play(hash, 0, norm);
+
+        if (cloneKey != key) End();
+        if (!EnsureClones(key, flip)) return;
+
+        foreach (var kvp in clones)
+        {
+            KneelClone c = kvp.Value;
+            if (kvp.Key == HostMainSlot && c.Sr != null) c.Sr.flipX = flip;
+            if (c.Anim != null && c.Anim.isActiveAndEnabled && hash != 0)
+                c.Anim.Play(hash, 0, norm);
+        }
     }
 
-    private static bool Create(string key, bool flip)
+    private static Texture2D ResolveSlotPalette(int slot)
     {
-        PrieDieu prie = null;
-        foreach (PrieDieu p in UnityEngine.Object.FindObjectsOfType<PrieDieu>())
-            if (p != null && CoopOnlineSync.PrieKey(p) == key) { prie = p; break; }
+        Texture2D tex = ColorPaletteSwapper_ForcePlayer2TrueApostasy_Patch.GetPlayerPaletteTexture(slot);
+        if (tex != null) return tex;
+
+        Transform puppet = CoopClientWorldSync.Instance?.TryGetPuppetTransform(slot);
+        SpriteRenderer puppetSr = puppet != null ? puppet.GetComponent<SpriteRenderer>() : null;
+        if (puppetSr != null && puppetSr.material != null)
+        {
+            tex = puppetSr.material.GetTexture("_PaletteTex") as Texture2D;
+            if (tex != null) return tex;
+        }
+
+        if (slot == CoopNetworkManager.LocalAssignedSlot)
+        {
+            Penitent local = Core.Logic != null ? Core.Logic.Penitent : null;
+            if (local != null && local.SpriteRenderer != null && local.SpriteRenderer.material != null)
+            {
+                tex = local.SpriteRenderer.material.GetTexture("_PaletteTex") as Texture2D;
+                if (tex != null) return tex;
+            }
+        }
+        return null;
+    }
+
+    private static bool EnsureClones(string key, bool hostFlip)
+    {
+        PrieDieu prie = FindPrieDieu(key);
         Animator src = prie != null ? AnimatorField?.GetValue(prie) as Animator : null;
         if (src == null) return false;
 
-        GameObject go = UnityEngine.Object.Instantiate(src.gameObject);
-        go.name = "ClientPrieDieu_KneelVisual";
-        go.transform.position = src.transform.position;
-        go.transform.localScale = src.transform.localScale;
-        foreach (MonoBehaviour mb in go.GetComponentsInChildren<MonoBehaviour>())
-            if (mb != null) UnityEngine.Object.Destroy(mb);
-        foreach (Collider2D col in go.GetComponentsInChildren<Collider2D>())
-            if (col != null) UnityEngine.Object.Destroy(col);
+        List<int> slots = CoopClientWorldSync.Instance != null
+            ? CoopClientWorldSync.Instance.GetActiveSlotIndices()
+            : new List<int>();
+        if (!slots.Contains(HostMainSlot)) slots.Add(HostMainSlot);
 
-        cloneAnim = go.GetComponent<Animator>();
-        SpriteRenderer sr = go.GetComponentInChildren<SpriteRenderer>();
-        if (sr != null)
+        for (int i = 0; i < slots.Count; i++)
         {
-            sr.flipX = flip;
-            sr.enabled = true;
-            Transform puppet = CoopClientWorldSync.Instance?.TryGetPuppetTransform(KneelSlot);
-            SpriteRenderer puppetSr = puppet != null ? puppet.GetComponent<SpriteRenderer>() : null;
-            if (puppetSr != null && puppetSr.material != null) sr.material = new Material(puppetSr.material);
+            int slot = slots[i];
+            if (clones.ContainsKey(slot)) continue;
+
+            Vector3 pos = src.transform.position;
+            bool slotFlip = hostFlip;
+            if (slot > 0)
+            {
+                PrieDieuCoopSync.PlacementInfo placement = PrieDieuCoopSync.GetPlacementForSlot(slot, src.transform.position);
+                pos = placement.TargetPos;
+                slotFlip = placement.FlipX;
+            }
+
+            GameObject go = UnityEngine.Object.Instantiate(src.gameObject);
+            go.SetActive(true);
+            go.name = $"ClientPrieDieu_KneelVisual_P{slot + 1}";
+            go.transform.position = pos;
+            go.transform.localScale = src.transform.localScale;
+            foreach (MonoBehaviour mb in go.GetComponentsInChildren<MonoBehaviour>())
+                if (mb != null) UnityEngine.Object.Destroy(mb);
+            foreach (Collider2D col in go.GetComponentsInChildren<Collider2D>())
+                if (col != null) UnityEngine.Object.Destroy(col);
+
+            Animator anim = go.GetComponent<Animator>();
+            if (anim != null) anim.enabled = true;
+
+            SpriteRenderer sr = go.GetComponentInChildren<SpriteRenderer>();
+            if (sr != null)
+            {
+                sr.flipX = slotFlip;
+                sr.enabled = true;
+                if (sr.material != null) sr.material = new Material(sr.material);
+                Texture2D pTex = ResolveSlotPalette(slot);
+                if (pTex != null && sr.material != null) sr.material.SetTexture("_PaletteTex", pTex);
+            }
+
+            clones[slot] = new KneelClone { Go = go, Anim = anim, Sr = sr };
+            CoopClientWorldSync.Instance?.SetKneelHidden(slot, true);
+            hiddenSlots.Add(slot);
         }
 
-        clone = go;
+        if (clones.Count == 0) return false;
         cloneKey = key;
         cloneScene = SceneManager.GetActiveScene().GetHashCode();
-        CoopClientWorldSync.Instance?.SetKneelHidden(KneelSlot, true);
+        CoopClientMovement.SetKneelHold(true);
         return true;
     }
 
     internal static void End()
     {
-        if (clone != null) UnityEngine.Object.Destroy(clone);
+        foreach (var kvp in clones)
+        {
+            if (kvp.Value.Go != null) UnityEngine.Object.Destroy(kvp.Value.Go);
+        }
+        clones.Clear();
+
+        foreach (int slot in hiddenSlots)
+        {
+            CoopClientWorldSync.Instance?.SetKneelHidden(slot, false);
+        }
+        hiddenSlots.Clear();
+
         bool had = cloneKey != null;
-        clone = null;
-        cloneAnim = null;
         cloneKey = null;
-        if (had) CoopClientWorldSync.Instance?.SetKneelHidden(KneelSlot, false);
+        if (had) CoopClientMovement.SetKneelHold(false);
     }
 
     internal static void Tick()
     {
         if (cloneKey == null) return;
-        if (clone == null || SceneManager.GetActiveScene().GetHashCode() != cloneScene || Time.unscaledTime - lastPacket > TimeoutSeconds)
+        if (clones.Count == 0 || SceneManager.GetActiveScene().GetHashCode() != cloneScene || Time.unscaledTime - lastPacket > TimeoutSeconds)
             End();
     }
 }

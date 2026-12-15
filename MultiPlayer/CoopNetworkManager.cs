@@ -876,7 +876,7 @@ public class CoopNetworkManager : MonoBehaviour
         if (locals.Count == 0)
         {
             // Sin configuración de jugadores locales: un solo jugador con teclado + mando (comportamiento clásico)
-            SendLocalInput(LocalAssignedSlot, OnlineLocalDevice.Auto);
+            SendLocalInput(LocalAssignedSlot, new OnlineLocalPlayer { Device = OnlineLocalDevice.Auto });
             return;
         }
 
@@ -884,7 +884,7 @@ public class CoopNetworkManager : MonoBehaviour
         {
             int slot = locals[k].Slot >= 0 ? locals[k].Slot : (k < LocalAssignedSlots.Length ? LocalAssignedSlots[k] : -1);
             if (slot < 0) continue;
-            SendLocalInput(slot, locals[k].Device);
+            SendLocalInput(slot, locals[k]);
         }
     }
 
@@ -900,23 +900,16 @@ public class CoopNetworkManager : MonoBehaviour
     private static bool KeyHeld(KeyCode key) => key != KeyCode.None && Input.GetKey(key);
 
     /// <summary>Lee el dispositivo de UN jugador local y envía su input al anfitrión para su puesto.</summary>
-    private void SendLocalInput(int slot, OnlineLocalDevice device)
+    private void SendLocalInput(int slot, OnlineLocalPlayer local)
     {
+        if (local == null) return;
+        OnlineLocalDevice device = local.Device;
         CoopButtonFlags buttons = CoopButtonFlags.None;
         float ax = 0f;
         float ay = 0f;
 
         bool useKeyboard = device == OnlineLocalDevice.Auto || device == OnlineLocalDevice.Keyboard;
-        Rewired.Joystick pad = null;
-        if (device == OnlineLocalDevice.Auto)
-        {
-            pad = Player2Pad.GetPadForSlot(0) ?? Player2Pad.Pad;
-        }
-        else
-        {
-            int padIdx = OnlineLocalPlayers.PadIndexOf(device);
-            if (padIdx >= 0) pad = Player2Pad.GetJoystickByIndex(padIdx);
-        }
+        Rewired.Joystick pad = Player2Pad.ResolveOnlinePad(local);
 
         if (useKeyboard)
         {
@@ -933,8 +926,7 @@ public class CoopNetworkManager : MonoBehaviour
             if (KeyHeld(kb.KeyHeal)) buttons |= CoopButtonFlags.Heal;
             if (KeyHeld(kb.KeyInteract)) buttons |= CoopButtonFlags.Interact;
             if (KeyHeld(kb.KeyPrayer)) buttons |= CoopButtonFlags.Prayer;
-            if (KeyHeld(kb.KeyPause)) buttons |= CoopButtonFlags.Pause;
-            if (KeyHeld(kb.KeyMenu) || Input.GetKey(KeyCode.Tab)) buttons |= CoopButtonFlags.Menu;
+            if (KeyHeld(kb.KeyMenu)) buttons |= CoopButtonFlags.Menu;
             if (KeyHeld(kb.KeyRange)) buttons |= CoopButtonFlags.Range;
         }
 
@@ -952,7 +944,6 @@ public class CoopNetworkManager : MonoBehaviour
             if (Player2Pad.GetHealHeld(pad, 0)) buttons |= CoopButtonFlags.Heal;
             if (Player2Pad.GetInteractHeld(pad, 0)) buttons |= CoopButtonFlags.Interact;
             if (Player2Pad.GetPrayerActivateHeld(pad, 0)) buttons |= CoopButtonFlags.Prayer;
-            if (Player2Pad.GetStartHeld(pad)) buttons |= CoopButtonFlags.Pause;
             if (Player2Pad.GetMenuHeld(pad, 0)) buttons |= CoopButtonFlags.Menu;
             if (Player2Pad.GetRangeHeld(pad, 0)) buttons |= CoopButtonFlags.Range;
         }
@@ -996,7 +987,7 @@ public class CoopNetworkManager : MonoBehaviour
     }
 
     /// <summary>F9 en un cliente online: intercambia teclado/mando solo entre SUS jugadores locales.</summary>
-    private void CycleLocalOnlineDevices()
+    internal static void CycleLocalOnlineDevices()
     {
         int holder;
         if (!OnlineLocalPlayers.CycleKeyboard(out holder)) return;

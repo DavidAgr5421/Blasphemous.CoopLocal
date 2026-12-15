@@ -288,6 +288,45 @@ public class CoopClientWorldSync : MonoBehaviour
         ApplyKneelHidden(p, hidden);
     }
 
+    internal List<int> GetActiveSlotIndices()
+    {
+        var list = new List<int>();
+        foreach (int slot in puppets.Keys)
+        {
+            if (!list.Contains(slot)) list.Add(slot);
+        }
+        int[] mine = CoopNetworkManager.LocalAssignedSlots;
+        if (mine != null)
+        {
+            for (int i = 0; i < mine.Length; i++)
+            {
+                if (mine[i] >= 0 && mine[i] < 4 && !list.Contains(mine[i])) list.Add(mine[i]);
+            }
+        }
+        return list;
+    }
+
+    internal int MaxActiveSlotPlusOne
+    {
+        get
+        {
+            int maxSlot = 0;
+            foreach (int slot in puppets.Keys)
+            {
+                if (slot > maxSlot) maxSlot = slot;
+            }
+            int[] mine = CoopNetworkManager.LocalAssignedSlots;
+            if (mine != null)
+            {
+                for (int i = 0; i < mine.Length; i++)
+                {
+                    if (mine[i] > maxSlot && mine[i] < 4) maxSlot = mine[i];
+                }
+            }
+            return Mathf.Clamp(maxSlot + 1, 1, 4);
+        }
+    }
+
     private static void ApplyKneelHidden(PlayerPuppet p, bool hidden)
     {
         if (p.Renderer != null) p.Renderer.enabled = !hidden;
@@ -461,8 +500,8 @@ public class CoopClientWorldSync : MonoBehaviour
     /// <summary>Camera target of a puppet: the local Penitent for this PC's main player with client-side movement, else the puppet.</summary>
     private static Transform CameraTargetOf(PlayerPuppet pp)
     {
-        // During a level entry the local Penitent is hidden at its vanilla spawn: the camera stays on the puppet until released.
-        if (CoopClientMovement.IsClientOwned(pp.SlotIndex) && !CoopClientMovement.EntryPending)
+        // During a level entry or kneel routine the local Penitent is hidden: keep camera on its puppet/clone position.
+        if (CoopClientMovement.IsClientOwned(pp.SlotIndex) && !CoopClientMovement.EntryPending && !CoopClientMovement.KneelPending)
         {
             Penitent local = Core.Logic?.Penitent;
             if (local != null) return local.transform;
@@ -500,6 +539,16 @@ public class CoopClientWorldSync : MonoBehaviour
                 {
                     penitent.Stats.Flask.Current = p.Flasks;
                 }
+                if (penitent.Stats.Purge != null)
+                {
+                    float clampedPurge = Mathf.Clamp(p.Purge, 0f, 9999999f);
+                    int oldPurge = Mathf.FloorToInt(penitent.Stats.Purge.Current);
+                    penitent.Stats.Purge.Current = clampedPurge;
+                    if (oldPurge != Mathf.FloorToInt(clampedPurge) && Gameplay.UI.UIController.instance != null)
+                    {
+                        Gameplay.UI.UIController.instance.UpdatePurgePoints();
+                    }
+                }
             }
         }
         catch (Exception ex)
@@ -510,6 +559,7 @@ public class CoopClientWorldSync : MonoBehaviour
 
     public void ClearPuppets()
     {
+        CoopClientPrieKneel.End();
         ProCamera2D cam = proCamera != null ? proCamera : (CameraManager.Instance != null ? CameraManager.Instance.ProCamera2D : null);
         foreach (var p in puppets.Values)
         {

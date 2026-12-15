@@ -23,12 +23,13 @@ internal static class CoopSettings
     internal static bool DebugMode { get; private set; }
     /// <summary>Editores de interfaz: F4 (tamaño de texto), F7 (HUD), F11 (posición/escala de menús).</summary>
     private static bool UiEditors => DebugMode && uiEditors;
-    /// <summary>F10: cambiar el objetivo de la cámara (y su texto en pantalla).</summary>
-    private static bool CameraChanger => DebugMode && cameraChanger;
+    /// <summary>F10: cambiar el objetivo de la cámara (disponible siempre por defecto, incluso fuera de DebugMode).</summary>
+    private static bool CameraChanger => cameraChanger;
     /// <summary>Herramientas de administración: F2 selector de jefes, F5 dummy, F6 fervor, F8 menú debug, F10+2/3/4 conectar/desconectar jugadores.</summary>
     private static bool AdminTools => DebugMode && adminTools;
 
-    private static bool uiEditors, cameraChanger, adminTools;
+    private static bool uiEditors, adminTools;
+    private static bool cameraChanger = true;
     private static bool autoUpdate = true;
     /// <summary>Comprobar al abrir el juego si hay una versión nueva (y ofrecer actualizar).</summary>
     internal static bool AutoUpdate { get { EnsureLoaded(); return autoUpdate; } }
@@ -110,21 +111,23 @@ internal static class CoopSettings
             "# ============================================================",
             "",
             "# --- HERRAMIENTAS DE DEPURACION ---------------------------------",
-            "# Para jugar normalmente deja DebugMode = false: ninguna de las",
-            "# herramientas de abajo funciona ni muestra textos en pantalla.",
+            "# Para jugar normalmente deja DebugMode = false: las herramientas",
+            "# de depuracion de abajo se desactivan (excepto F9 y F10).",
             "# Interruptor maestro (si es false se ignora todo lo demas):",
             "DebugMode = false",
             "",
             "# Editores de interfaz: F4 tamano de texto, F7 HUD, F11 posicion/escala de menus",
             "UiEditors = true",
             "",
-            "# F10: cambiar el objetivo de la camara (muestra un texto en pantalla)",
-            "CameraChanger = true",
-            "",
             "# Herramientas de administracion: F2 selector de jefes, F5 dummy de pruebas,",
             "# F6 fervor al maximo, F8 menu debug (habilidades/estadisticas),",
             "# F10+2/3/4 conectar o desconectar jugadores en caliente",
             "AdminTools = true",
+            "",
+            "# --- CAMARA Y CONTROLES (SIEMPRE ACTIVOS POR DEFECTO) -----------",
+            "# F10: cambiar el objetivo de la camara (muestra un texto en pantalla,",
+            "# disponible tambien desde el menu de pausa coop con Tab/Start)",
+            "CameraChanger = true",
             "",
             "# --- ACTUALIZACIONES ---------------------------------------------",
             "# Al abrir el juego comprueba si hay una version nueva y te pregunta si quieres instalarla",

@@ -231,8 +231,23 @@ public static class CoopEnemyScaling
         typeof(Gameplay.GameControllers.Enemies.TrinityMinion.TrinityMinion),
         typeof(Gameplay.GameControllers.Enemies.ChasingHead.ChasingHead),
         typeof(Gameplay.GameControllers.Enemies.WaxCrawler.WaxCrawler),
-        typeof(Gameplay.GameControllers.Enemies.CrossCrawler.CrossCrawler)
+        typeof(Gameplay.GameControllers.Enemies.CrossCrawler.CrossCrawler),
+        typeof(Gameplay.GameControllers.Enemies.PatrollingFlyingEnemy.PatrollingFlyingEnemy)
     };
+
+    /// <summary>
+    /// Identifica los querubines coleccionables (Children of Moonlight / "Babies") para mantener siempre 1 y sin escalado.
+    /// </summary>
+    public static bool IsCollectibleCherub(Enemy enemy)
+    {
+        if (enemy == null) return false;
+        if (enemy is Gameplay.GameControllers.Enemies.PatrollingFlyingEnemy.PatrollingFlyingEnemy) return true;
+        if (enemy.GetComponentInParent<Tools.Level.Utils.CherubCaptorSpawnConfigurator>() != null) return true;
+        if (enemy.GetComponentInParent<CherubCaptorPersistentObject>() != null) return true;
+        if (enemy.GetComponentInChildren<CherubCaptorPersistentObject>(true) != null) return true;
+        if (!string.IsNullOrEmpty(enemy.name) && enemy.name.IndexOf("Cherub", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        return false;
+    }
 
     /// <summary>
     /// Enemigos excluidos de la duplicación de sala (mantienen escalado de vida).
@@ -240,6 +255,7 @@ public static class CoopEnemyScaling
     public static bool IsExcludedFromDuplication(Enemy enemy)
     {
         if (enemy == null) return true;
+        if (IsCollectibleCherub(enemy)) return true;
         if (DuplicationExcludedTypes.Contains(enemy.GetType())) return true;
         if (enemy is Gameplay.GameControllers.Enemies.ExplodingEnemy.ExplodingEnemy exploding && exploding.IsSummoned)
         {
@@ -465,6 +481,7 @@ public static class CoopEnemyScaling
         if (enemy == null) return;
         if (enemy.GetComponent<CoopScaledEnemyTag>() != null) return;
         if (IsDummy(enemy)) return;
+        if (IsCollectibleCherub(enemy)) return;
 
         // Clasificar UNA vez, antes de tocar la vida
         bool isBoss = IsBoss(enemy);

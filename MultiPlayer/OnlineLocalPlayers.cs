@@ -22,6 +22,8 @@ public sealed class OnlineLocalPlayer
     public int ColorIndex = 1;
     public string SkinId = "";
     public OnlineLocalDevice Device = OnlineLocalDevice.Auto;
+    /// <summary>Gamepad bound in the online join screen (see Player2Pad.JoystickKey). Empty = positional assignment.</summary>
+    public string JoystickKey = "";
     /// <summary>Puesto asignado por el anfitrión (-1 hasta aceptar la conexión).</summary>
     public int Slot = -1;
 }
@@ -114,7 +116,15 @@ public static class OnlineLocalPlayers
         for (int i = 0; i < n; i++)
         {
             OnlineLocalPlayer c = chosen[i];
-            players.Add(new OnlineLocalPlayer { Name = c.Name, ColorIndex = c.ColorIndex, SkinId = c.SkinId, Device = c.Device, Slot = -1 });
+            players.Add(new OnlineLocalPlayer
+            {
+                Name = c.Name,
+                ColorIndex = c.ColorIndex,
+                SkinId = c.SkinId,
+                Device = c.Device,
+                JoystickKey = c.JoystickKey ?? "",
+                Slot = -1
+            });
         }
     }
 
@@ -143,8 +153,11 @@ public static class OnlineLocalPlayers
 
         int next = (holder + 1) % players.Count;
         OnlineLocalDevice nextDevice = players[next].Device;
+        string nextKey = players[next].JoystickKey ?? "";
         players[next].Device = OnlineLocalDevice.Keyboard;
+        players[next].JoystickKey = "";
         players[holder].Device = nextDevice;
+        players[holder].JoystickKey = nextKey;
         newHolder = next;
         return true;
     }

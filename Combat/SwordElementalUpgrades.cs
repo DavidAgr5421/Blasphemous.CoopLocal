@@ -248,10 +248,10 @@ internal static class SwordElementalUpgrades
     /// <summary>Daño eléctrico extra en CADA golpe con el Corazón del Relámpago: plano + % de vida máx. (con tope).</summary>
     internal static float GetElectricoHitDamage(int tier, float enemyMaxHp, bool isBoss)
     {
-        float flat = tier >= 3 ? 9f : (tier == 2 ? 6f : 4f);
-        float pct = tier >= 3 ? 0.009f : (tier == 2 ? 0.006f : 0.004f);
-        float dmg = flat + Mathf.Min(enemyMaxHp * pct, flat * 2.5f);
-        return isBoss ? dmg * 0.6f : dmg;
+        float flat = tier >= 3 ? 4.0f : (tier == 2 ? 2.5f : 1.5f);
+        float pct = tier >= 3 ? 0.0035f : (tier == 2 ? 0.0025f : 0.0015f);
+        float dmg = flat + Mathf.Min(enemyMaxHp * pct, flat * 2.0f);
+        return isBoss ? dmg * 0.5f : dmg;
     }
 
     internal static void GetElectricoFreezeParams(int tier, out int hitThreshold, out float freezeSeconds, out float bossFreezeSeconds, out float shockDamage, out int chainTargets)
@@ -259,14 +259,14 @@ internal static class SwordElementalUpgrades
         switch (tier)
         {
             case 1:
-                hitThreshold = 6; freezeSeconds = 1.5f; bossFreezeSeconds = 0.4f; shockDamage = 10f; chainTargets = 0;
+                hitThreshold = 6; freezeSeconds = 1.5f; bossFreezeSeconds = 0.4f; shockDamage = 8f; chainTargets = 0;
                 break;
             case 2:
-                hitThreshold = 5; freezeSeconds = 2.0f; bossFreezeSeconds = 0.6f; shockDamage = 20f; chainTargets = 1;
+                hitThreshold = 5; freezeSeconds = 2.0f; bossFreezeSeconds = 0.6f; shockDamage = 14f; chainTargets = 1;
                 break;
             case 3:
             default:
-                hitThreshold = 4; freezeSeconds = 2.5f; bossFreezeSeconds = 0.8f; shockDamage = 32f; chainTargets = 2;
+                hitThreshold = 4; freezeSeconds = 2.5f; bossFreezeSeconds = 0.8f; shockDamage = 22f; chainTargets = 2;
                 break;
         }
     }
@@ -1058,8 +1058,8 @@ internal static class SwordElementalUpgrades
             SkillElectrico1,
             CoopLoc.T("Centella de Mea Culpa I", "Spark of Mea Culpa I"),
             CoopLoc.T(
-                "Tras 6 golpes sobre el mismo enemigo lo congela 1.5s (0.4s en jefes) y lo golpea con una descarga de 10 de daño. Cada golpe añade además 4 de daño eléctrico (+0.4% de la vida máx.). Inmune a nuevos golpes eléctricos 4s tras descongelar (8s en jefes).\nRequiere equipar el Corazón del Relámpago Consagrado.",
-                "After 6 hits on the same enemy, stuns it for 1.5s (0.4s on bosses) and strikes with a 10-damage discharge. Each hit also adds 4 lightning damage (+0.4% max HP). Immune to new stuns for 4s after recovery (8s on bosses).\nRequires equipping the Heart of Consecrated Lightning."),
+                "Tras 6 golpes sobre el mismo enemigo lo congela 1.5s (0.4s en jefes) y lo golpea con una descarga de 8 de daño. Cada golpe añade además 1.5 de daño eléctrico (+0.15% de la vida máx.). Inmune a nuevos golpes eléctricos 4s tras descongelar (8s en jefes).\nRequiere equipar el Corazón del Relámpago Consagrado.",
+                "After 6 hits on the same enemy, stuns it for 1.5s (0.4s on bosses) and strikes with an 8-damage discharge. Each hit also adds 1.5 lightning damage (+0.15% max HP). Immune to new stuns for 4s after recovery (8s on bosses).\nRequires equipping the Heart of Consecrated Lightning."),
             CoopLoc.T(
                 "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
                 "Requires equipping the Heart of Consecrated Lightning in the Mea Culpa menu."),
@@ -1075,8 +1075,8 @@ internal static class SwordElementalUpgrades
             SkillElectrico2,
             CoopLoc.T("Centella de Mea Culpa II", "Spark of Mea Culpa II"),
             CoopLoc.T(
-                "Tras 5 golpes: congela 2s (0.6s en jefes) y descarga 20 de daño. La descarga salta como arco a 1 enemigo cercano (12 de daño, +2 golpes eléctricos). Cada golpe añade además 6 de daño eléctrico (+0.6% de la vida máx.).\nRequiere equipar el Corazón del Relámpago Consagrado.",
-                "After 5 hits: stuns for 2s (0.6s on bosses) and discharges 20 damage. The discharge arcs to 1 nearby enemy (12 damage, +2 lightning stacks). Each hit also adds 6 lightning damage (+0.6% max HP).\nRequires equipping the Heart of Consecrated Lightning."),
+                "Tras 5 golpes: congela 2s (0.6s en jefes) y descarga 14 de daño. La descarga salta como arco a 1 enemigo cercano (8 de daño, +2 golpes eléctricos). Cada golpe añade además 2.5 de daño eléctrico (+0.25% de la vida máx.).\nRequiere equipar el Corazón del Relámpago Consagrado.",
+                "After 5 hits: stuns for 2s (0.6s on bosses) and discharges 14 damage. The discharge arcs to 1 nearby enemy (8 damage, +2 lightning stacks). Each hit also adds 2.5 lightning damage (+0.25% max HP).\nRequires equipping the Heart of Consecrated Lightning."),
             CoopLoc.T(
                 "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
                 "Requires equipping the Heart of Consecrated Lightning in the Mea Culpa menu."),
@@ -1092,8 +1092,8 @@ internal static class SwordElementalUpgrades
             SkillElectrico3,
             CoopLoc.T("Centella de Mea Culpa III", "Spark of Mea Culpa III"),
             CoopLoc.T(
-                "Tras 4 golpes: congela 2.5s (0.8s en jefes) y descarga 32 de daño. La descarga salta como arco a 2 enemigos cercanos (19 de daño, +2 golpes eléctricos). Cada golpe añade además 9 de daño eléctrico (+0.9% de la vida máx.).\nRequiere equipar el Corazón del Relámpago Consagrado.",
-                "After 4 hits: stuns for 2.5s (0.8s on bosses) and discharges 32 damage. The discharge arcs to 2 nearby enemies (19 damage, +2 lightning stacks). Each hit also adds 9 lightning damage (+0.9% max HP).\nRequires equipping the Heart of Consecrated Lightning."),
+                "Tras 4 golpes: congela 2.5s (0.8s en jefes) y descarga 22 de daño. La descarga salta como arco a 2 enemigos cercanos (13 de daño, +2 golpes eléctricos). Cada golpe añade además 4 de daño eléctrico (+0.35% de la vida máx.).\nRequiere equipar el Corazón del Relámpago Consagrado.",
+                "After 4 hits: stuns for 2.5s (0.8s on bosses) and discharges 22 damage. The discharge arcs to 2 nearby enemies (13 damage, +2 lightning stacks). Each hit also adds 4 lightning damage (+0.35% max HP).\nRequires equipping the Heart of Consecrated Lightning."),
             CoopLoc.T(
                 "Requiere equipar el Corazón del Relámpago Consagrado en el menú de Mea Culpa.",
                 "Requires equipping the Heart of Consecrated Lightning in the Mea Culpa menu."),
@@ -2245,19 +2245,29 @@ internal static class SwordElementalUpgrades
         if (navCooldown <= 0f)
         {
             bool eventSystemActive = EventSystem.current != null;
+            int ownerSlot = Player2MenuView.ActivePlayerIndex;
+            bool ownerUsesKb = (ownerSlot == Player2Input.ActiveKeyboardPlayerIndex);
+            Rewired.Joystick ownerPad = ownerSlot == 0 ? Player2Pad.P1Pad : Player2Pad.GetPadForSlot(ownerSlot);
 
-            bool wantLeft = Input.GetKeyDown(KeyCode.A) || Player2Pad.Left;
-            bool wantRight = Input.GetKeyDown(KeyCode.D) || Player2Pad.Right;
-            bool wantUp = Input.GetKeyDown(KeyCode.W) || Player2Pad.Up;
-            bool wantDown = Input.GetKeyDown(KeyCode.S) || Player2Pad.Down;
+            bool wantLeft = (ownerUsesKb && Input.GetKeyDown(KeyCode.A)) || (!ownerUsesKb && ownerPad != null && Player2Pad.GetLeft(ownerPad));
+            bool wantRight = (ownerUsesKb && Input.GetKeyDown(KeyCode.D)) || (!ownerUsesKb && ownerPad != null && Player2Pad.GetRight(ownerPad));
+            bool wantUp = (ownerUsesKb && Input.GetKeyDown(KeyCode.W)) || (!ownerUsesKb && ownerPad != null && Player2Pad.GetUp(ownerPad));
+            bool wantDown = (ownerUsesKb && Input.GetKeyDown(KeyCode.S)) || (!ownerUsesKb && ownerPad != null && Player2Pad.GetDown(ownerPad));
 
-            // Si EventSystem no está presente, usar flechas y Rewired como respaldo
+            // Si EventSystem no está presente, usar flechas (solo dueño del teclado) y Rewired como respaldo
             if (!eventSystemActive)
             {
-                wantLeft |= Input.GetKeyDown(KeyCode.LeftArrow) || CheckRewiredLeft();
-                wantRight |= Input.GetKeyDown(KeyCode.RightArrow) || CheckRewiredRight();
-                wantUp |= Input.GetKeyDown(KeyCode.UpArrow) || CheckRewiredUp();
-                wantDown |= Input.GetKeyDown(KeyCode.DownArrow) || CheckRewiredDown();
+                if (ownerUsesKb)
+                {
+                    wantLeft |= Input.GetKeyDown(KeyCode.LeftArrow);
+                    wantRight |= Input.GetKeyDown(KeyCode.RightArrow);
+                    wantUp |= Input.GetKeyDown(KeyCode.UpArrow);
+                    wantDown |= Input.GetKeyDown(KeyCode.DownArrow);
+                }
+                wantLeft |= CheckRewiredLeft();
+                wantRight |= CheckRewiredRight();
+                wantUp |= CheckRewiredUp();
+                wantDown |= CheckRewiredDown();
             }
 
             if (wantLeft || wantRight || wantUp || wantDown)

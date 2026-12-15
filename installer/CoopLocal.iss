@@ -2,7 +2,9 @@
 ; Compilar: iscc installer\CoopLocal.iss   (antes ejecuta installer\make-release.ps1 para preparar dist\payload y dist\deps)
 ; El setup incluye BepInEx (Modding Tools oficiales) y el Modding API: instala todo sin internet.
 #define AppName "Blasphemous CoopLocal"
+#ifndef AppVersion
 #define AppVersion "1.0.0"
+#endif
 
 [Setup]
 AppId={{B7A5C3E0-6C6B-4D3B-9E57-0C00FE100001}

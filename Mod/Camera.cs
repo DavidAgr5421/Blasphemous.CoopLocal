@@ -146,30 +146,27 @@ internal static class CameraTargetDebugToggle
         driverObject.AddComponent<CameraTargetDebugToggleDriver>();
     }
 
-    internal static void CycleMode()
+    internal static void CycleMode(int dir = 1)
     {
         int playerCount = Mathf.Clamp(CoopGameConfig.PlayerCount, 1, 4);
+        if (CoopNetworkManager.IsOnlineClient && CoopClientWorldSync.Instance != null)
+        {
+            playerCount = Mathf.Max(playerCount, CoopClientWorldSync.Instance.MaxActiveSlotPlusOne);
+        }
 
-        if (Mode == CameraDebugTargetMode.Coop)
+        var modes = new List<CameraDebugTargetMode>
         {
-            Mode = CameraDebugTargetMode.P1Only;
-        }
-        else if (Mode == CameraDebugTargetMode.P1Only)
-        {
-            Mode = (playerCount >= 2) ? CameraDebugTargetMode.P2Only : CameraDebugTargetMode.Coop;
-        }
-        else if (Mode == CameraDebugTargetMode.P2Only)
-        {
-            Mode = (playerCount >= 3) ? CameraDebugTargetMode.P3Only : CameraDebugTargetMode.Coop;
-        }
-        else if (Mode == CameraDebugTargetMode.P3Only)
-        {
-            Mode = (playerCount >= 4) ? CameraDebugTargetMode.P4Only : CameraDebugTargetMode.Coop;
-        }
-        else
-        {
-            Mode = CameraDebugTargetMode.Coop;
-        }
+            CameraDebugTargetMode.Coop,
+            CameraDebugTargetMode.P1Only
+        };
+        if (playerCount >= 2) modes.Add(CameraDebugTargetMode.P2Only);
+        if (playerCount >= 3) modes.Add(CameraDebugTargetMode.P3Only);
+        if (playerCount >= 4) modes.Add(CameraDebugTargetMode.P4Only);
+
+        int idx = modes.IndexOf(Mode);
+        if (idx < 0) idx = 0;
+        int step = dir < 0 ? -1 : 1;
+        Mode = modes[(idx + step + modes.Count) % modes.Count];
 
         Apply();
         CameraTargetModeIndicator.Show(Mode);
@@ -288,7 +285,7 @@ internal class CameraTargetDebugToggleDriver : MonoBehaviour
 {
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.F10))
+        if (CoopSettings.Camera && Input.GetKeyDown(KeyCode.F10))
         {
             CameraTargetDebugToggle.CycleMode();
         }
@@ -320,14 +317,21 @@ internal static class CameraTargetModeIndicator
         label.gameObject.SetActive(true);
     }
 
+    internal static string GetShortLabel(CameraDebugTargetMode mode)
+    {
+        int idx = (int)mode;
+        if (idx >= 0 && idx < CoopPlayerRegistry.MaxPlayers) return $"P{idx + 1}";
+        return CoopLoc.T("Todos", "All");
+    }
+
     private static string ModeLabel(CameraDebugTargetMode mode)
     {
         int idx = (int)mode;
         if (idx >= 0 && idx < CoopPlayerRegistry.MaxPlayers)
         {
-            return $"Cámara: P{idx + 1} ({CoopPlayerRegistry.GetDisplayName(idx)})";
+            return CoopLoc.T($"Cámara: P{idx + 1} ({CoopPlayerRegistry.GetDisplayName(idx)})", $"Camera: P{idx + 1} ({CoopPlayerRegistry.GetDisplayName(idx)})");
         }
-        return "Cámara: compartida";
+        return CoopLoc.T("Cámara: compartida", "Camera: shared");
     }
 
     private sealed class Fader : MonoBehaviour

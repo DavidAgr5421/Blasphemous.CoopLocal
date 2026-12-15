@@ -203,6 +203,7 @@ internal static class NewInventoryWidget_Show_P2View_Patch
             Player2MenuView.SetActivePlayer(0);
             Player2Input.RefreshDeviceAssignment();
             CoopMenuOwnerBanner.HideAll();
+            UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(null);
         }
         else
         {
@@ -219,11 +220,16 @@ internal static class UnlockSkillsMenu_OnEnter_P2_Patch
 {
     private static void Prefix(Tools.Playmaker2.Action.UnlockSkillsMenu __instance)
     {
-        Gameplay.GameControllers.Penitent.Penitent toucher = UpgradeTouchResolver.Resolve(__instance.Fsm);
-        int touchedSlot = CoopPlayerRegistry.GetPlayerIndex(toucher);
-        if (touchedSlot > 0)
+        Gameplay.GameControllers.Penitent.Penitent actor =
+            Interactable_InteractionTriggered_Patch.LastInteractingPlayer
+            ?? UpgradeTouchResolver.Resolve(__instance.Fsm);
+        Interactable_InteractionTriggered_Patch.LastInteractingPlayer = null;
+        int actorSlot = CoopPlayerRegistry.GetPlayerIndex(actor);
+        int chosen = (actorSlot >= 0 && !CoopGameConfig.IsRemoteSlot(actorSlot)) ? actorSlot : 0;
+        Player2MenuView.RequestOpenAsPlayer(chosen);
+        if (Main.CoopLocal != null)
         {
-            Player2MenuView.RequestOpenAsPlayer(touchedSlot);
+            Blasphemous.ModdingAPI.ModLog.Info($"[SkillTree] UnlockSkillsMenu requested for P{chosen + 1}", Main.CoopLocal);
         }
     }
 }
@@ -256,6 +262,7 @@ internal static class NewInventoryWidget_ShowSkills_P2View_Patch
             Player2MenuView.SetActivePlayer(0);
             Player2Input.RefreshDeviceAssignment();
             CoopMenuOwnerBanner.HideAll();
+            UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(null);
         }
         else
         {
@@ -317,10 +324,10 @@ internal static class UIController_MenuNavigation_P2_Patch
 
             // Permitir que P1 recupere la vista del menú si presiona su propio botón de inventario mientras está abierto en un guest
             bool p1SwitchPressed = (Player2Input.ActiveKeyboardPlayerIndex != 0)
-                ? (Player2Pad.P1Pad != null ? (Player2Pad.GetMenuDown(Player2Pad.P1Pad, 0) || Player2Pad.GetStartDown(Player2Pad.P1Pad)) : false)
-                : (Input.GetKeyDown(KeyCode.I) || Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.Escape));
+                ? (Player2Pad.P1Pad != null ? Player2Pad.GetMenuDown(Player2Pad.P1Pad, 0) : false)
+                : (Input.GetKeyDown(KeyCode.I) || Input.GetKeyDown(KeyCode.Escape));
 
-            if (p1SwitchPressed && Time.frameCount != Player2MenuView.LastMenuToggleFrame)
+            if (p1SwitchPressed && !SkillTreeUIHelper.IsInAltarEditMode(widget) && Time.frameCount != Player2MenuView.LastMenuToggleFrame)
             {
                 Player2MenuView.SetActivePlayer(0);
                 Player2Input.RefreshDeviceAssignment();

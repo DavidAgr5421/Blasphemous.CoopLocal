@@ -104,6 +104,12 @@ internal static class Interactable_InteractionTriggered_Patch
         // Online client: the host is authoritative for interactables; the local mirror penitent must never trigger them.
         if (MultiPlayer.CoopNetworkManager.IsOnlineClient) { __result = false; return; }
         if (__instance == null) return;
+        if (Player2MenuView.IsShowingAnyMenu || CoopPlayerPauseMenu.IsOpen) { __result = false; return; }
+        if (__result)
+        {
+            LastInteractingPlayer = Core.Logic?.Penitent;
+            return;
+        }
 
         // Auto-clear stale OverlappedInteractor if no enemy is currently being executed
         if (__instance.OverlappedInteractor)
@@ -304,6 +310,7 @@ internal static class Interactable_Use_Coop_Patch
         if (__instance == null) return false;
         if (__instance is Execution || __instance is FakeExecution) return true; // Executions handle their own Coroutines
         if (__instance is PrieDieu || __instance is Altar) return true; // PrieDieu/Altar handle their own Use() & BeingUsed
+        if (__instance is GuiltDropCollectibleItem) return true; // Vanilla UseCorroutine controls pickup timing without calling OnUse() directly
 
         // One use at a time per object: a second press before the animation sets BeingUsed must not start another run.
         // A coroutine stopped by Unity (object disabled) never runs its finally block, so stale entries expire.
@@ -464,25 +471,93 @@ internal static class Interactable_PlayerDirection_Patch
     }
 }
 
-// Prevents base Interactable.ShowPlayer from modifying P1 when another player interacts or executes
+// Prevents base Interactable.ShowPlayer from modifying P1 when another player interacts or executes,
+// and ensures the same player is restored even if LastInteractingPlayer changes or the interactable is destroyed.
 [HarmonyPatch(typeof(Interactable), "ShowPlayer")]
 internal static class Interactable_ShowPlayer_Patch
 {
+    private static readonly Dictionary<int, Penitent> HiddenByInteractable = new Dictionary<int, Penitent>();
+
+    internal static void ClearHiddenTracking()
+    {
+        HiddenByInteractable.Clear();
+    }
+
+    internal static void RestoreIfHidden(Interactable interactable)
+    {
+        if (interactable == null) return;
+        int id = interactable.GetInstanceID();
+        if (HiddenByInteractable.TryGetValue(id, out Penitent target))
+        {
+            HiddenByInteractable.Remove(id);
+            RestoreTargetVisibility(target);
+        }
+    }
+
+    private static void RestoreTargetVisibility(Penitent target)
+    {
+        if (target == null || target.Status == null || target.Status.Dead) return;
+        int slot = CoopPlayerRegistry.GetPlayerIndex(target);
+        if ((slot == 0 && Player1DeathState.IsPendingRevive()) || (slot > 0 && Player2DeathState.IsPendingRevive(slot)))
+        {
+            return;
+        }
+        if (target.SpriteRenderer != null)
+            target.SpriteRenderer.enabled = true;
+        if (target.DamageArea != null)
+            target.DamageArea.enabled = true;
+    }
+
     private static bool Prefix(Interactable __instance, bool show)
     {
-        Penitent target = (__instance is Execution exec && exec.Penitent != null)
-            ? exec.Penitent
-            : (Interactable_InteractionTriggered_Patch.LastInteractingPlayer ?? Core.Logic?.Penitent);
+        if (__instance == null) return true;
+        int id = __instance.GetInstanceID();
+        Penitent target = null;
+
+        if (!show)
+        {
+            target = (__instance is Execution exec && exec.Penitent != null)
+                ? exec.Penitent
+                : (Interactable_InteractionTriggered_Patch.LastInteractingPlayer ?? Core.Logic?.Penitent);
+            if (target != null)
+            {
+                HiddenByInteractable[id] = target;
+                if (target.SpriteRenderer != null)
+                    target.SpriteRenderer.enabled = false;
+                if (target.DamageArea != null)
+                    target.DamageArea.enabled = false;
+                return false;
+            }
+            return true;
+        }
+
+        if (HiddenByInteractable.TryGetValue(id, out Penitent tracked) && tracked != null)
+        {
+            target = tracked;
+            HiddenByInteractable.Remove(id);
+        }
+        else
+        {
+            target = (__instance is Execution exec && exec.Penitent != null)
+                ? exec.Penitent
+                : (Interactable_InteractionTriggered_Patch.LastInteractingPlayer ?? Core.Logic?.Penitent);
+        }
 
         if (target != null)
         {
-            if (target.SpriteRenderer != null)
-                target.SpriteRenderer.enabled = show;
-            if (target.DamageArea != null)
-                target.DamageArea.enabled = show;
+            RestoreTargetVisibility(target);
             return false;
         }
         return true;
+    }
+}
+
+[HarmonyPatch(typeof(Interactable), "OnDestroy")]
+internal static class Interactable_OnDestroy_ShowPlayerGuard_Patch
+{
+    private static void Prefix(Interactable __instance)
+    {
+        Interactable_ShowPlayer_Patch.RestoreIfHidden(__instance);
     }
 }
 
@@ -1037,24 +1112,244 @@ internal static class Execution_OnUse_Patch
 
 internal static class DoorTransitionGuard
 {
-    private static readonly HashSet<int> exitedAutoEnterDoorIds = new HashSet<int>();
+    private const float ArrivalSettleGraceSeconds = 0.15f;
+    private const float PushBackGraceSeconds = 0.45f;
+
+    // Maps door instanceID -> set of living player instanceIDs that spawned inside/on this arrival door.
+    private static readonly Dictionary<int, HashSet<int>> arrivalPlayersByDoor = new Dictionary<int, HashSet<int>>();
+    private static readonly List<Penitent> livingBuffer = new List<Penitent>(4);
+    private static readonly List<int> exitRemoveBuffer = new List<int>(4);
 
     internal static void ResetOnLevelLoaded()
     {
-        exitedAutoEnterDoorIds.Clear();
+        arrivalPlayersByDoor.Clear();
+        Interactable_ShowPlayer_Patch.ClearHiddenTracking();
+    }
+
+    private static void FillLivingPlayers()
+    {
+        livingBuffer.Clear();
+        Penitent p1 = Core.Logic?.Penitent;
+        if (p1 != null && !p1.Status.Dead && !Player1DeathState.IsPendingRevive())
+        {
+            livingBuffer.Add(p1);
+        }
+        foreach (var extra in CoopLocal.GetAllExtraPlayers())
+        {
+            if (extra != null && extra.Status != null && !extra.Status.Dead)
+            {
+                int slot = CoopPlayerRegistry.GetPlayerIndex(extra);
+                if (slot > 0 && !Player2DeathState.IsPendingRevive(slot))
+                {
+                    livingBuffer.Add(extra);
+                }
+            }
+        }
+    }
+
+    internal static void MarkArrivalDoors(Door[] autoEnterDoors)
+    {
+        arrivalPlayersByDoor.Clear();
+        if (autoEnterDoors == null) return;
+
+        FillLivingPlayers();
+        if (livingBuffer.Count == 0) return;
+        Penitent p1 = Core.Logic?.Penitent;
+
+        for (int i = 0; i < autoEnterDoors.Length; i++)
+        {
+            Door door = autoEnterDoors[i];
+            if (door == null || !door.autoEnter) continue;
+
+            HashSet<int> latched = null;
+            for (int p = 0; p < livingBuffer.Count; p++)
+            {
+                Penitent player = livingBuffer[p];
+                bool nearArrival = (player == p1 && door.PlayerInRange)
+                    || InteractableSensors.IsPenitentInSensors(door, player)
+                    || InteractableSensors.IsPointInDoorSensor(door, player.transform.position, 0.8f);
+                if (nearArrival)
+                {
+                    if (latched == null) latched = new HashSet<int>();
+                    latched.Add(player.GetInstanceID());
+                }
+            }
+
+            if (latched != null && latched.Count > 0)
+            {
+                arrivalPlayersByDoor[door.GetInstanceID()] = latched;
+            }
+        }
     }
 
     internal static void MarkSensorExited(Door door)
     {
-        if (door != null)
+        if (door == null || UnityEngine.Time.time < CoopLocal.LastDoorTransitionTime + ArrivalSettleGraceSeconds)
         {
-            exitedAutoEnterDoorIds.Add(door.GetInstanceID());
+            return;
+        }
+        arrivalPlayersByDoor.Remove(door.GetInstanceID());
+    }
+
+    internal static void MarkPlayerExited(Door door, Penitent player)
+    {
+        if (door == null || player == null || UnityEngine.Time.time < CoopLocal.LastDoorTransitionTime + ArrivalSettleGraceSeconds)
+        {
+            return;
+        }
+
+        int doorId = door.GetInstanceID();
+        if (!arrivalPlayersByDoor.TryGetValue(doorId, out HashSet<int> latched)) return;
+        if (InteractableSensors.IsPenitentInSensors(door, player)) return;
+
+        latched.Remove(player.GetInstanceID());
+        if (latched.Count == 0)
+        {
+            arrivalPlayersByDoor.Remove(doorId);
         }
     }
 
-    internal static bool HasExitedArrivalSensor(Door door)
+    internal static bool ShouldBlockAutoEnter(Door door)
     {
-        return door != null && exitedAutoEnterDoorIds.Contains(door.GetInstanceID());
+        if (door == null || !door.autoEnter) return false;
+
+        int doorId = door.GetInstanceID();
+        if (!arrivalPlayersByDoor.TryGetValue(doorId, out HashSet<int> latched) || latched.Count == 0)
+        {
+            return false;
+        }
+
+        FillLivingPlayers();
+        float elapsed = UnityEngine.Time.time - CoopLocal.LastDoorTransitionTime;
+        bool canClearExited = elapsed >= ArrivalSettleGraceSeconds;
+        bool canCheckPushBack = elapsed >= PushBackGraceSeconds;
+
+        bool anyUnlatchedInside = false;
+        bool anyLatchedInside = false;
+        bool anyLatchedPushingTowardDoor = false;
+
+        for (int i = 0; i < livingBuffer.Count; i++)
+        {
+            Penitent player = livingBuffer[i];
+            int playerId = player.GetInstanceID();
+            bool inSensor = InteractableSensors.IsPenitentInSensors(door, player);
+
+            if (!inSensor)
+            {
+                if (canClearExited)
+                {
+                    latched.Remove(playerId);
+                }
+                continue;
+            }
+
+            if (!latched.Contains(playerId))
+            {
+                anyUnlatchedInside = true;
+            }
+            else
+            {
+                anyLatchedInside = true;
+                if (canCheckPushBack && IsPlayerPressingTowardDoor(door, player))
+                {
+                    anyLatchedPushingTowardDoor = true;
+                }
+            }
+        }
+
+        // Remove stale latched IDs for players that are no longer alive/present
+        if (canClearExited && latched.Count > 0)
+        {
+            exitRemoveBuffer.Clear();
+            foreach (int id in latched)
+            {
+                bool foundLiving = false;
+                for (int i = 0; i < livingBuffer.Count; i++)
+                {
+                    if (livingBuffer[i].GetInstanceID() == id)
+                    {
+                        foundLiving = true;
+                        break;
+                    }
+                }
+                if (!foundLiving)
+                {
+                    exitRemoveBuffer.Add(id);
+                }
+            }
+            for (int i = 0; i < exitRemoveBuffer.Count; i++)
+            {
+                latched.Remove(exitRemoveBuffer[i]);
+            }
+        }
+
+        if (latched.Count == 0)
+        {
+            arrivalPlayersByDoor.Remove(doorId);
+            return false;
+        }
+
+        // Another player who already left (or started outside) intentionally entered the door.
+        if (anyUnlatchedInside)
+        {
+            return false;
+        }
+
+        // An arrival-latched player deliberately pushed back toward the exit direction after brief grace: allow transition
+        // so players never walk past the autoEnter trigger into an out-of-bounds gap.
+        if (anyLatchedPushingTowardDoor)
+        {
+            return false;
+        }
+
+        // Otherwise block bounce-back while arrival players stand still or walk inward away from the door.
+        return anyLatchedInside || !canClearExited;
+    }
+
+    private static bool IsPlayerPressingTowardDoor(Door door, Penitent player)
+    {
+        if (door == null || player == null) return false;
+        int slot = CoopPlayerRegistry.GetPlayerIndex(player);
+        if (slot < 0) slot = 0;
+
+        bool left = Player2Input.GetLeft(slot);
+        bool right = Player2Input.GetRight(slot);
+        bool up = Player2Input.GetUp(slot);
+        bool down = Player2Input.GetDown(slot);
+
+        if (slot == 0 && ReInput.isReady && ReInput.players != null)
+        {
+            var rw = ReInput.players.GetPlayer(0);
+            if (rw != null)
+            {
+                float h = rw.GetAxisRaw(0);
+                float v = rw.GetAxisRaw(1);
+                if (h < -0.35f) left = true;
+                if (h > 0.35f) right = true;
+                if (v > 0.35f) up = true;
+                if (v < -0.35f) down = true;
+            }
+        }
+
+        if (door.ladderRequired)
+        {
+            float refY = door.spawnPoint != null ? door.spawnPoint.position.y : door.transform.position.y;
+            if (InteractableSensors.TryGetFirstSensorCenter(door, out Vector3 sensorCenter))
+            {
+                return sensorCenter.y >= refY ? (up && !down) : (down && !up);
+            }
+            return (up && !down) || (down && !up);
+        }
+
+        if (door.exitOrientation == EntityOrientation.Right)
+        {
+            return left && !right;
+        }
+        if (door.exitOrientation == EntityOrientation.Left)
+        {
+            return right && !left;
+        }
+        return false;
     }
 }
 
@@ -1101,19 +1396,24 @@ internal static class Door_EnterDoor_Coop_Patch
             return false;
         }
 
+        if (Player2MenuView.IsShowingAnyMenu || CoopPlayerPauseMenu.IsOpen)
+        {
+            return false;
+        }
+
         if (Core.LevelManager != null && Core.LevelManager.InsideChangeLevel)
         {
             return false;
         }
 
-        // Anti-infinite loop: prevent autoEnter doors from re-triggering for 1.2s after entering a room
-        if (__instance.autoEnter && UnityEngine.Time.time < CoopLocal.LastDoorTransitionTime + 1.2f)
+        // Anti-infinite loop: brief debounce for autoEnter doors right after entering a room
+        if (__instance.autoEnter && UnityEngine.Time.time < CoopLocal.LastDoorTransitionTime + 0.25f)
         {
             return false;
         }
 
-        // Fix B: for autoEnter doors after a transition, require PlayerInRange to have been false at least once
-        if (__instance.autoEnter && !DoorTransitionGuard.HasExitedArrivalSensor(__instance))
+        // Block an arrival-latched autoEnter door while arrival players stand still or walk away from the door.
+        if (DoorTransitionGuard.ShouldBlockAutoEnter(__instance))
         {
             return false;
         }
@@ -1186,6 +1486,11 @@ internal static class Interactable_OnEntityExit_Coop_Patch
 {
     private static void Postfix(Interactable __instance, Entity entity)
     {
+        if (__instance is Door exitedDoor && entity is Penitent exitedPen)
+        {
+            DoorTransitionGuard.MarkPlayerExited(exitedDoor, exitedPen);
+        }
+
         if (entity != null && entity.CompareTag("Penitent"))
         {
             if (InteractableSensors.IsAnyLivingPlayerInSensors(__instance))
@@ -1259,6 +1564,52 @@ internal static class InteractableSensors
                 if ((mask & (1 << pc.gameObject.layer)) == 0 || pc.CompareTag("Sensor")) continue;
                 if (sb.Intersects(pc.bounds)) return true;
             }
+        }
+        return false;
+    }
+
+    internal static bool TryGetFirstSensorCenter(Door door, out Vector3 center)
+    {
+        center = Vector3.zero;
+        if (door == null) return false;
+        var sensors = SensorsField?.GetValue(door) as CollisionSensor[];
+        if (sensors == null) return false;
+        for (int j = 0; j < sensors.Length; j++)
+        {
+            CollisionSensor sensor = sensors[j];
+            if (sensor == null || !sensor.isActiveAndEnabled) continue;
+            Collider2D sCol = sensor.GetComponent<Collider2D>();
+            if (sCol == null || !sCol.enabled) continue;
+            center = sCol.bounds.center;
+            return true;
+        }
+        return false;
+    }
+
+    internal static bool IsPointInDoorSensor(Door door, Vector3 worldPos, float expandMargin = 0.35f)
+    {
+        if (door == null) return false;
+        var sensors = SensorsField?.GetValue(door) as CollisionSensor[];
+        if (sensors == null) return false;
+        for (int j = 0; j < sensors.Length; j++)
+        {
+            CollisionSensor sensor = sensors[j];
+            if (sensor == null || !sensor.isActiveAndEnabled) continue;
+            Collider2D sCol = sensor.GetComponent<Collider2D>();
+            if (sCol == null || !sCol.enabled) continue;
+            Bounds sb = sCol.bounds;
+            sb.Expand(new Vector3(expandMargin, expandMargin, 1f));
+            if (sb.Contains(new Vector3(worldPos.x, worldPos.y, sb.center.z))) return true;
+        }
+        return false;
+    }
+
+    internal static bool IsPointInAnyDoorSensor(Door[] doors, Vector3 worldPos)
+    {
+        if (doors == null || doors.Length == 0) return false;
+        for (int i = 0; i < doors.Length; i++)
+        {
+            if (IsPointInDoorSensor(doors[i], worldPos, 0.35f)) return true;
         }
         return false;
     }
