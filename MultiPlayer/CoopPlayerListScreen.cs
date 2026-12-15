@@ -32,7 +32,7 @@ internal sealed class CoopPlayerListRequest
 internal sealed class CoopPlayerListScreen
 {
     private const int MaxRows = LocalPlayerListModel.MaxPlayers;
-    private const int ItemAdd = 10, ItemRemove = 11, ItemStart = 12, ItemBack = 13;
+    private const int ItemAdd = 10, ItemRemove = 11, ItemDamageNums = 14, ItemStatusBars = 15, ItemStart = 12, ItemBack = 13;
 
     private static readonly Color LabelColor = new Color(0.80f, 0.80f, 0.80f, 1f);
     private static readonly Color SelectedColor = new Color(1f, 0.92f, 0.45f, 1f);
@@ -45,12 +45,12 @@ internal sealed class CoopPlayerListScreen
     private readonly Text[] rowModes = new Text[MaxRows];
     private readonly Image[] rowIcons = new Image[MaxRows];
     private readonly GameObject[] rowObjs = new GameObject[MaxRows];
-    private GameObject addObj, removeObj, startObj, backObj;
-    private Image addBg, removeBg, startBg, backBg;
-    private Text addText, removeText, startText, backText;
+    private GameObject addObj, removeObj, dmgNumsObj, statusBarsObj, startObj, backObj;
+    private Image addBg, removeBg, dmgNumsBg, statusBarsBg, startBg, backBg;
+    private Text addText, removeText, dmgNumsText, statusBarsText, startText, backText;
 
     private CoopPlayerListRequest request;
-    private readonly int[] items = new int[MaxRows + 4];
+    private readonly int[] items = new int[MaxRows + 6];
     private int itemCount;
     private int selected;
     private float cooldown;
@@ -90,7 +90,7 @@ internal sealed class CoopPlayerListScreen
 
     private void Build(Transform canvas)
     {
-        root = Ui("PlayerListPanel", canvas, Vector2.zero, new Vector2(1320f, 720f));
+        root = Ui("PlayerListPanel", canvas, Vector2.zero, new Vector2(1320f, 760f));
         Image pnl = root.AddComponent<Image>();
         pnl.color = new Color(0.08f, 0.08f, 0.10f, 0.98f);
         Outline pnlOut = root.AddComponent<Outline>();
@@ -98,15 +98,15 @@ internal sealed class CoopPlayerListScreen
         pnlOut.effectDistance = new Vector2(2.5f, -2.5f);
         CoopUiStyle.StylePanel(root);
 
-        titleText = AddText(root.transform, "Title", new Vector2(0f, 318f), new Vector2(1200f, 44f), 26, TextAnchor.MiddleCenter, Color.white);
+        titleText = AddText(root.transform, "Title", new Vector2(0f, 338f), new Vector2(1200f, 44f), 26, TextAnchor.MiddleCenter, Color.white);
         CoopUiStyle.StyleTitle(titleText);
-        subtitleText = AddText(root.transform, "Subtitle", new Vector2(0f, 282f), new Vector2(1200f, 28f), 15, TextAnchor.MiddleCenter, new Color(0.75f, 0.75f, 0.75f, 1f));
-        CoopUiStyle.AddDivider(root.transform, new Vector2(0f, 258f), 1180f);
+        subtitleText = AddText(root.transform, "Subtitle", new Vector2(0f, 302f), new Vector2(1200f, 28f), 15, TextAnchor.MiddleCenter, new Color(0.75f, 0.75f, 0.75f, 1f));
+        CoopUiStyle.AddDivider(root.transform, new Vector2(0f, 278f), 1180f);
 
         Sprite icon = ControllerIcon();
         for (int i = 0; i < MaxRows; i++)
         {
-            GameObject row = Ui("PlayerRow_" + i, root.transform, new Vector2(0f, 205f - i * 74f), new Vector2(1000f, 62f));
+            GameObject row = Ui("PlayerRow_" + i, root.transform, new Vector2(0f, 222f - i * 66f), new Vector2(1000f, 56f));
             rowObjs[i] = row;
             Image bg = row.AddComponent<Image>();
             bg.color = new Color(0f, 0f, 0f, 0f);
@@ -124,13 +124,15 @@ internal sealed class CoopPlayerListScreen
             rowIcons[i] = iconImg;
         }
 
-        addObj = MakeButton("AddButton", new Vector2(-230f, -112f), new Vector2(420f, 50f), out addBg, out addText);
-        removeObj = MakeButton("RemoveButton", new Vector2(230f, -112f), new Vector2(420f, 50f), out removeBg, out removeText);
-        startObj = MakeButton("StartButton", new Vector2(-230f, -190f), new Vector2(420f, 54f), out startBg, out startText);
-        backObj = MakeButton("BackButton", new Vector2(230f, -190f), new Vector2(420f, 54f), out backBg, out backText);
+        addObj = MakeButton("AddButton", new Vector2(-230f, -62f), new Vector2(420f, 46f), out addBg, out addText);
+        removeObj = MakeButton("RemoveButton", new Vector2(230f, -62f), new Vector2(420f, 46f), out removeBg, out removeText);
+        dmgNumsObj = MakeButton("DamageNumbersButton", new Vector2(-230f, -124f), new Vector2(420f, 46f), out dmgNumsBg, out dmgNumsText);
+        statusBarsObj = MakeButton("StatusBarsButton", new Vector2(230f, -124f), new Vector2(420f, 46f), out statusBarsBg, out statusBarsText);
+        startObj = MakeButton("StartButton", new Vector2(-230f, -192f), new Vector2(420f, 52f), out startBg, out startText);
+        backObj = MakeButton("BackButton", new Vector2(230f, -192f), new Vector2(420f, 52f), out backBg, out backText);
 
         statusText = AddText(root.transform, "Status", new Vector2(0f, -262f), new Vector2(1200f, 30f), 16, TextAnchor.MiddleCenter, new Color(0.45f, 0.85f, 0.95f, 1f));
-        legendText = AddText(root.transform, "Legend", new Vector2(0f, -318f), new Vector2(1240f, 30f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
+        legendText = AddText(root.transform, "Legend", new Vector2(0f, -330f), new Vector2(1240f, 30f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
         legendText.text = "[Arriba/Abajo] Seleccionar   |   [Izq/Der / Enter / A] Cambiar control   |   [Esc / B] Atrás";
 
         root.SetActive(false);
@@ -230,6 +232,8 @@ internal sealed class CoopPlayerListScreen
         for (int i = 0; i < Model.Count; i++) items[itemCount++] = i;
         if (Model.CanAdd) items[itemCount++] = ItemAdd;
         if (Model.CanRemove) items[itemCount++] = ItemRemove;
+        items[itemCount++] = ItemDamageNums;
+        items[itemCount++] = ItemStatusBars;
         items[itemCount++] = ItemStart;
         items[itemCount++] = ItemBack;
         if (selected >= itemCount) selected = itemCount - 1;
@@ -257,6 +261,8 @@ internal sealed class CoopPlayerListScreen
         int target = -1;
         if (item == ItemAdd && Model.CanRemove) target = ItemRemove;
         else if (item == ItemRemove && Model.CanAdd) target = ItemAdd;
+        else if (item == ItemDamageNums) target = ItemStatusBars;
+        else if (item == ItemStatusBars) target = ItemDamageNums;
         else if (item == ItemStart) target = ItemBack;
         else if (item == ItemBack) target = ItemStart;
         if (target < 0) return;
@@ -276,6 +282,18 @@ internal sealed class CoopPlayerListScreen
                 break;
             case ItemRemove:
                 if (Model.RemoveLast()) { Sfx("event:/SFX/UI/ButtonPress"); Changed(); }
+                break;
+            case ItemDamageNums:
+                CoopGameConfig.ShowDamageNumbers = !CoopGameConfig.ShowDamageNumbers;
+                CoopGameConfig.Save();
+                Sfx("event:/SFX/UI/EquipItem");
+                Refresh();
+                break;
+            case ItemStatusBars:
+                CoopGameConfig.ShowElementalStatusBars = !CoopGameConfig.ShowElementalStatusBars;
+                CoopGameConfig.Save();
+                Sfx("event:/SFX/UI/EquipItem");
+                Refresh();
                 break;
             case ItemStart:
                 Sfx("event:/SFX/UI/ButtonPress");
@@ -375,6 +393,12 @@ internal sealed class CoopPlayerListScreen
 
         SetButton(addObj, addBg, addText, Model.CanAdd, item == ItemAdd, CoopLoc.T("+ AÑADIR JUGADOR", "+ ADD PLAYER", pt: "+ ADICIONAR JOGADOR", fr: "+ AJOUTER JOUEUR", de: "+ SPIELER HINZUFÜGEN", it: "+ AGGIUNGI GIOCATORE"), new Color(0.12f, 0.25f, 0.16f, 0.95f));
         SetButton(removeObj, removeBg, removeText, Model.CanRemove, item == ItemRemove, CoopLoc.T("- QUITAR ÚLTIMO JUGADOR", "- REMOVE LAST PLAYER", pt: "- REMOVER ÚLTIMO JOGADOR", fr: "- RETIRER DERNIER JOUEUR", de: "- LETZTEN SPIELER ENTFERNEN", it: "- RIMUOVI ULTIMO GIOCATORE"), new Color(0.30f, 0.12f, 0.10f, 0.95f));
+        string dmgLabel = CoopLoc.T("Números de daño: ", "Damage numbers: ") + (CoopGameConfig.ShowDamageNumbers ? CoopLoc.T("SÍ", "ON") : CoopLoc.T("NO", "OFF"));
+        Color dmgBgColor = CoopGameConfig.ShowDamageNumbers ? new Color(0.12f, 0.22f, 0.16f, 0.95f) : new Color(0.24f, 0.13f, 0.12f, 0.95f);
+        SetButton(dmgNumsObj, dmgNumsBg, dmgNumsText, true, item == ItemDamageNums, dmgLabel, dmgBgColor);
+        string barLabel = CoopLoc.T("Barras de estado: ", "Status bars: ") + (CoopGameConfig.ShowElementalStatusBars ? CoopLoc.T("SÍ", "ON") : CoopLoc.T("NO", "OFF"));
+        Color barBgColor = CoopGameConfig.ShowElementalStatusBars ? new Color(0.12f, 0.22f, 0.16f, 0.95f) : new Color(0.24f, 0.13f, 0.12f, 0.95f);
+        SetButton(statusBarsObj, statusBarsBg, statusBarsText, true, item == ItemStatusBars, barLabel, barBgColor);
         SetButton(startObj, startBg, startText, true, item == ItemStart, request.StartLabel, new Color(0.12f, 0.28f, 0.16f, 0.95f));
         SetButton(backObj, backBg, backText, true, item == ItemBack, request.BackLabel, new Color(0.25f, 0.12f, 0.10f, 0.95f));
         legendText.text = CoopLoc.T(

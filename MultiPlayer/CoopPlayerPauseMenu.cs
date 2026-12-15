@@ -25,11 +25,11 @@ public class CoopPlayerPauseMenu : MonoBehaviour
     private List<Text> mainOptionTexts = new List<Text>();
     private int selectedMainIndex = 0;
     // Opciones del menú.
-    private static readonly string[] GuestOptionIds = { "resume", "camera", "keyboard", "controls", "reset", "exit" };
-    private static readonly string[] HostOptionIds = { "resume", "online", "copy", "camera", "keyboard", "controls", "reset", "exit" };
+    private static readonly string[] GuestOptionIds = { "resume", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
+    private static readonly string[] HostOptionIds = { "resume", "online", "copy", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
     // Online client (this PC joined someone else's room): its own name / color / skin can be changed in game.
-    private static readonly string[] ClientOptionIds = { "resume", "name", "color", "skin", "camera", "keyboard", "controls", "reset", "exit" };
-    private const int MaxOptions = 9;
+    private static readonly string[] ClientOptionIds = { "resume", "name", "color", "skin", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
+    private const int MaxOptions = 11;
 
     private static bool IsClientMenu(int slot)
     {
@@ -77,6 +77,14 @@ public class CoopPlayerPauseMenu : MonoBehaviour
                     + " ►";
             case "keyboard":
                 return CoopLoc.T("Teclado (F9):  ", "Keyboard (F9):  ") + KeyboardOwnerLabel();
+            case "dmgnums":
+                return CoopLoc.T("Números de Daño:  ◄ ", "Damage Numbers:  ◄ ")
+                    + (CoopGameConfig.ShowDamageNumbers ? CoopLoc.T("SÍ", "ON") : CoopLoc.T("NO", "OFF"))
+                    + " ►";
+            case "statusbars":
+                return CoopLoc.T("Barras de Estado:  ◄ ", "Status Bars:  ◄ ")
+                    + (CoopGameConfig.ShowElementalStatusBars ? CoopLoc.T("SÍ", "ON") : CoopLoc.T("NO", "OFF"))
+                    + " ►";
             case "online":
                 return Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.IsHost
                     ? CoopLoc.T("Sala online: ABIERTA  (Enter para cerrarla)", "Online room: OPEN  (Enter to close)")
@@ -200,7 +208,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         panelRt.anchorMin = new Vector2(0.5f, 0.5f);
         panelRt.anchorMax = new Vector2(0.5f, 0.5f);
         panelRt.pivot = new Vector2(0.5f, 0.5f);
-        panelRt.sizeDelta = new Vector2(900f, 650f);
+        panelRt.sizeDelta = new Vector2(900f, 680f);
         mainPanelRt = panelRt;
 
         Image pnlImg = panelObj.AddComponent<Image>();
@@ -215,7 +223,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         GameObject hdrObj = new GameObject("HeaderTitle");
         hdrObj.transform.SetParent(panelObj.transform, false);
         RectTransform hdrRt = hdrObj.AddComponent<RectTransform>();
-        hdrRt.anchoredPosition = new Vector2(0f, 275f);
+        hdrRt.anchoredPosition = new Vector2(0f, 290f);
         hdrRt.sizeDelta = new Vector2(860f, 45f);
         headerTitleText = hdrObj.AddComponent<Text>();
         headerTitleText.font = gameFont;
@@ -230,7 +238,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         GameObject devObj = new GameObject("HeaderDevice");
         devObj.transform.SetParent(panelObj.transform, false);
         RectTransform devRt = devObj.AddComponent<RectTransform>();
-        devRt.anchoredPosition = new Vector2(0f, 230f);
+        devRt.anchoredPosition = new Vector2(0f, 248f);
         devRt.sizeDelta = new Vector2(860f, 30f);
         headerDeviceText = devObj.AddComponent<Text>();
         headerDeviceText.font = gameFont;
@@ -242,7 +250,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         GameObject lineObj = new GameObject("Divider");
         lineObj.transform.SetParent(panelObj.transform, false);
         RectTransform lineRt = lineObj.AddComponent<RectTransform>();
-        lineRt.anchoredPosition = new Vector2(0f, 205f);
+        lineRt.anchoredPosition = new Vector2(0f, 224f);
         lineRt.sizeDelta = new Vector2(820f, 2f);
         Image lineImg = lineObj.AddComponent<Image>();
         lineImg.color = new Color(0.60f, 0.50f, 0.28f, 0.80f);
@@ -251,20 +259,20 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         mainViewObj = new GameObject("MainView");
         mainViewObj.transform.SetParent(panelObj.transform, false);
         RectTransform mvRt = mainViewObj.AddComponent<RectTransform>();
-        mvRt.anchoredPosition = new Vector2(0f, -25f);
-        mvRt.sizeDelta = new Vector2(800f, 420f);
+        mvRt.anchoredPosition = new Vector2(0f, -32f);
+        mvRt.sizeDelta = new Vector2(820f, 460f);
 
         for (int i = 0; i < MaxOptions; i++)
         {
             GameObject optObj = new GameObject($"Option_{i}");
             optObj.transform.SetParent(mainViewObj.transform, false);
             RectTransform optRt = optObj.AddComponent<RectTransform>();
-            optRt.anchoredPosition = new Vector2(0f, 160f - (i * 41f));
-            optRt.sizeDelta = new Vector2(780f, 38f);
+            optRt.anchoredPosition = new Vector2(0f, 198f - (i * 38f));
+            optRt.sizeDelta = new Vector2(780f, 36f);
 
             Text optText = optObj.AddComponent<Text>();
             optText.font = gameFont;
-            optText.fontSize = 22;
+            optText.fontSize = 20;
             optText.alignment = TextAnchor.MiddleCenter;
             optText.color = Color.white;
             Outline optOutline = optObj.AddComponent<Outline>();
@@ -325,7 +333,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         GameObject lgdObj = new GameObject("LegendText");
         lgdObj.transform.SetParent(panelObj.transform, false);
         RectTransform lgdRt = lgdObj.AddComponent<RectTransform>();
-        lgdRt.anchoredPosition = new Vector2(0f, -280f);
+        lgdRt.anchoredPosition = new Vector2(0f, -302f);
         lgdRt.sizeDelta = new Vector2(860f, 35f);
         legendText = lgdObj.AddComponent<Text>();
         legendText.font = gameFont;
@@ -366,7 +374,7 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = new Vector2(455f, 0f);
-        rt.sizeDelta = new Vector2(560f, 650f);
+        rt.sizeDelta = new Vector2(560f, 680f);
         Image bg = rosterPanelObj.AddComponent<Image>();
         bg.color = new Color(0.08f, 0.08f, 0.09f, 0.98f);
         CoopUiStyle.StylePanel(rosterPanelObj);
@@ -792,6 +800,24 @@ public class CoopPlayerPauseMenu : MonoBehaviour
                     listenCooldownTimer = 0.18f;
                     return;
                 }
+                if (sel == "dmgnums")
+                {
+                    CoopGameConfig.ShowDamageNumbers = !CoopGameConfig.ShowDamageNumbers;
+                    CoopGameConfig.Save();
+                    if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+                    UpdateHeaderAndViews();
+                    listenCooldownTimer = 0.18f;
+                    return;
+                }
+                if (sel == "statusbars")
+                {
+                    CoopGameConfig.ShowElementalStatusBars = !CoopGameConfig.ShowElementalStatusBars;
+                    CoopGameConfig.Save();
+                    if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+                    UpdateHeaderAndViews();
+                    listenCooldownTimer = 0.18f;
+                    return;
+                }
                 if (IsClientMenu(ActiveSlotIndex) && (sel == "color" || sel == "skin"))
                 {
                     CycleCosmetic(sel, navRight ? 1 : -1);
@@ -933,6 +959,20 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
             case "keyboard":
                 CycleKeyboardOption();
+                UpdateHeaderAndViews();
+                break;
+
+            case "dmgnums":
+                CoopGameConfig.ShowDamageNumbers = !CoopGameConfig.ShowDamageNumbers;
+                CoopGameConfig.Save();
+                if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+                UpdateHeaderAndViews();
+                break;
+
+            case "statusbars":
+                CoopGameConfig.ShowElementalStatusBars = !CoopGameConfig.ShowElementalStatusBars;
+                CoopGameConfig.Save();
+                if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
                 UpdateHeaderAndViews();
                 break;
 

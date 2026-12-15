@@ -62,9 +62,9 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
     private Text enemyDiffSubtitleText;
 
-    private readonly Text[] enemyDiffRowLabels = new Text[5];
+    private readonly Text[] enemyDiffRowLabels = new Text[7];
 
-    private readonly Text[] enemyDiffRowValues = new Text[5];
+    private readonly Text[] enemyDiffRowValues = new Text[7];
 
     private GameObject enemyDiffStartButton;
 
@@ -80,7 +80,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
     private bool isConfiguringEnemyDifficulty = false;
 
-    private int selectedEnemyDiffRow = 0; // 0 = Cantidad, 1 = Salud, 2 = Resistencia, 3 = Senda Elemental, 4 = Preajuste
+    private int selectedEnemyDiffRow = 0; // 0 = Cantidad, 1 = Salud, 2 = Resistencia, 3 = Senda Elemental, 4 = Preajuste, 5 = Números de Daño, 6 = Barras de Estado
 
     private int enemyDiffBottomAction = 0; // 0 = Iniciar Partida, 1 = Volver
 
@@ -266,7 +266,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         RectTransform edbRt = edBox.GetComponent<RectTransform>();
 
-        edbRt.sizeDelta = new Vector2(920f, 580f);
+        edbRt.sizeDelta = new Vector2(920f, 680f);
 
         edbRt.anchoredPosition = Vector2.zero;
 
@@ -286,7 +286,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         RectTransform edTitleRt = edTitleObj.GetComponent<RectTransform>();
 
-        edTitleRt.anchoredPosition = new Vector2(0f, 235f);
+        edTitleRt.anchoredPosition = new Vector2(0f, 295f);
 
         edTitleRt.sizeDelta = new Vector2(860f, 38f);
 
@@ -300,7 +300,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         enemyDiffTitleText.color = new Color(1f, 0.88f, 0.40f, 1f);
 
-        enemyDiffTitleText.text = "CONFIGURACIÓN DE ENEMIGOS Y DIFICULTAD COOPERATIVA";
+        enemyDiffTitleText.text = CoopLoc.T("CONFIGURACIÓN DE ENEMIGOS Y DIFICULTAD COOPERATIVA", "CO-OP ENEMY & VISUAL CONFIGURATION");
 
 
 
@@ -308,7 +308,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         RectTransform edSubRt = edSubObj.GetComponent<RectTransform>();
 
-        edSubRt.anchoredPosition = new Vector2(0f, 195f);
+        edSubRt.anchoredPosition = new Vector2(0f, 258f);
 
         edSubRt.sizeDelta = new Vector2(860f, 30f);
 
@@ -322,33 +322,37 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         enemyDiffSubtitleText.color = new Color(0.80f, 0.80f, 0.80f, 1f);
 
-        enemyDiffSubtitleText.text = "Escala la cantidad de enemigos, salud, resistencia y senda elemental";
+        enemyDiffSubtitleText.text = CoopLoc.T("Escala enemigos, salud, senda elemental e indicadores en pantalla", "Scale enemies, health, elemental path, and on-screen indicators");
 
 
 
-        // 5 Filas de ajustes de dificultad y senda elemental
+        // 7 Filas de ajustes de dificultad, senda elemental e indicadores visuales
 
         string[] diffRowNames = new string[]
 
         {
 
-            "CANTIDAD DE ENEMIGOS POR SALA",
+            CoopLoc.T("CANTIDAD DE ENEMIGOS POR SALA", "ENEMY COUNT PER ROOM"),
 
-            "SALUD / VIDA DE ENEMIGOS Y JEFES",
+            CoopLoc.T("SALUD / VIDA DE ENEMIGOS Y JEFES", "ENEMY & BOSS HEALTH"),
 
-            "RESISTENCIA DE JEFES A VENENO Y SANGRADO",
+            CoopLoc.T("RESISTENCIA DE JEFES A VENENO Y SANGRADO", "BOSS RESISTANCE TO POISON & BLEED"),
 
-            "SENDA ELEMENTAL (VENENO / SANGRADO)",
+            CoopLoc.T("SENDA ELEMENTAL (VENENO / SANGRADO)", "ELEMENTAL PATH (POISON / BLEED)"),
 
-            "PREAJUSTE DE DIFICULTAD"
+            CoopLoc.T("PREAJUSTE DE DIFICULTAD", "DIFFICULTY PRESET"),
+
+            CoopLoc.T("NÚMEROS DE DAÑO", "DAMAGE NUMBERS"),
+
+            CoopLoc.T("BARRAS DE ESTADO ELEMENTAL", "ELEMENTAL STATUS BARS")
 
         };
 
-        float[] diffRowY = new float[] { 135f, 75f, 15f, -45f, -105f };
+        float[] diffRowY = new float[] { 202f, 144f, 86f, 28f, -30f, -88f, -146f };
 
 
 
-        for (int r = 0; r < 5; r++)
+        for (int r = 0; r < 7; r++)
 
         {
 
@@ -358,7 +362,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
             rRt.anchoredPosition = new Vector2(0f, diffRowY[r]);
 
-            rRt.sizeDelta = new Vector2(840f, 56f);
+            rRt.sizeDelta = new Vector2(840f, 54f);
 
 
 
@@ -416,7 +420,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         RectTransform edbBarRt = edBottomBar.GetComponent<RectTransform>();
 
-        edbBarRt.anchoredPosition = new Vector2(0f, -185f);
+        edbBarRt.anchoredPosition = new Vector2(0f, -232f);
 
         edbBarRt.sizeDelta = new Vector2(840f, 50f);
 
@@ -514,7 +518,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         RectTransform edTipRt = edTipObj.GetComponent<RectTransform>();
 
-        edTipRt.anchoredPosition = new Vector2(0f, -235f);
+        edTipRt.anchoredPosition = new Vector2(0f, -292f);
 
         edTipRt.sizeDelta = new Vector2(860f, 24f);
 
@@ -528,7 +532,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
         edTipTxt.color = new Color(0.70f, 0.70f, 0.70f, 0.90f);
 
-        edTipTxt.text = "[▲ / ▼] Seleccionar ajuste  |  [◄ / ► / ATAQUE] Cambiar valor  |  [ESC]: Volver";
+        edTipTxt.text = CoopLoc.T("[▲ / ▼] Seleccionar ajuste  |  [◄ / ► / ATAQUE] Cambiar valor  |  [ESC]: Volver", "[▲ / ▼] Select setting  |  [◄ / ► / ATTACK] Change value  |  [ESC]: Back");
 
 
 
@@ -1008,11 +1012,27 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
 
 
-        string[] values = new string[] { emLabel, hmLabel, brLabel, elemLabel, presetLabel };
+        bool dmgNumsOn = CoopGameConfig.ShowDamageNumbers;
+        string dmgNumsLabel = dmgNumsOn ? CoopLoc.T("ACTIVADO", "ENABLED") : CoopLoc.T("DESACTIVADO", "DISABLED");
+        bool statusBarsOn = CoopGameConfig.ShowElementalStatusBars;
+        string statusBarsLabel = statusBarsOn ? CoopLoc.T("ACTIVADO", "ENABLED") : CoopLoc.T("DESACTIVADO", "DISABLED");
+
+        string[] labels = new string[]
+        {
+            CoopLoc.T("CANTIDAD DE ENEMIGOS POR SALA", "ENEMY COUNT PER ROOM"),
+            CoopLoc.T("SALUD / VIDA DE ENEMIGOS Y JEFES", "ENEMY & BOSS HEALTH"),
+            CoopLoc.T("RESISTENCIA DE JEFES A VENENO Y SANGRADO", "BOSS RESISTANCE TO POISON & BLEED"),
+            CoopLoc.T("SENDA ELEMENTAL (VENENO / SANGRADO)", "ELEMENTAL PATH (POISON / BLEED)"),
+            CoopLoc.T("PREAJUSTE DE DIFICULTAD", "DIFFICULTY PRESET"),
+            CoopLoc.T("NÚMEROS DE DAÑO", "DAMAGE NUMBERS"),
+            CoopLoc.T("BARRAS DE ESTADO ELEMENTAL", "ELEMENTAL STATUS BARS")
+        };
+
+        string[] values = new string[] { emLabel, hmLabel, brLabel, elemLabel, presetLabel, dmgNumsLabel, statusBarsLabel };
 
 
 
-        for (int r = 0; r < 5; r++)
+        for (int r = 0; r < 7; r++)
 
         {
 
@@ -1020,19 +1040,22 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
             string prefix = isSelected ? "► " : "";
 
+            enemyDiffRowLabels[r].text = labels[r];
             enemyDiffRowLabels[r].color = isSelected ? new Color(1f, 0.95f, 0.40f, 1f) : new Color(0.75f, 0.75f, 0.75f, 1f);
 
 
 
-            if (r == 3)
+            if (r == 3 || r == 5 || r == 6)
 
             {
+
+                bool flagOn = r == 3 ? elemOn : (r == 5 ? dmgNumsOn : statusBarsOn);
 
                 if (isSelected)
 
                 {
 
-                    enemyDiffRowValues[r].color = elemOn ? new Color(0.40f, 1f, 0.50f, 1f) : new Color(1f, 0.45f, 0.45f, 1f);
+                    enemyDiffRowValues[r].color = flagOn ? new Color(0.40f, 1f, 0.50f, 1f) : new Color(1f, 0.45f, 0.45f, 1f);
 
                 }
 
@@ -1040,7 +1063,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
                 {
 
-                    enemyDiffRowValues[r].color = elemOn ? new Color(0.35f, 0.85f, 0.45f, 1f) : new Color(0.70f, 0.35f, 0.35f, 1f);
+                    enemyDiffRowValues[r].color = flagOn ? new Color(0.35f, 0.85f, 0.45f, 1f) : new Color(0.70f, 0.35f, 0.35f, 1f);
 
                 }
 
@@ -1138,7 +1161,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
                 enemyDiffOnBottomActions = false;
 
-                selectedEnemyDiffRow = 4;
+                selectedEnemyDiffRow = 6;
 
             }
 
@@ -1168,7 +1191,7 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
             {
 
-                if (selectedEnemyDiffRow < 4)
+                if (selectedEnemyDiffRow < 6)
 
                 {
 
@@ -1484,6 +1507,16 @@ internal sealed class CoopGameSetupUI : MonoBehaviour
 
                 }
 
+                break;
+
+            case 5: // Números de Daño
+                CoopGameConfig.ShowDamageNumbers = !CoopGameConfig.ShowDamageNumbers;
+                CoopGameConfig.Save();
+                break;
+
+            case 6: // Barras de Estado Elemental
+                CoopGameConfig.ShowElementalStatusBars = !CoopGameConfig.ShowElementalStatusBars;
+                CoopGameConfig.Save();
                 break;
 
         }

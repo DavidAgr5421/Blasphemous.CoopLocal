@@ -106,6 +106,7 @@ internal sealed class FloatingDamageNumber : MonoBehaviour
 
     public static void Spawn(Vector3 worldPos, string text, Color color, bool isLarge = false)
     {
+        if (!CoopGameConfig.ShowDamageNumbers) return;
         try
         {
             GameObject go = new GameObject("Coop_FloatingDamage");

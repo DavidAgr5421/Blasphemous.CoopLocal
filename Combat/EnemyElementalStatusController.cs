@@ -96,51 +96,140 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
     private StatusBarVisual curseBar;
     private StatusBarVisual electricBar;
 
-    private static Sprite _whiteBarSprite;
-    private static Sprite GetBarSprite()
+    private static Sprite _gothicFrameSprite;
+    private static Sprite _gothicFillSprite;
+    private static Sprite _gothicPipSprite;
+
+    private static Sprite GetGothicFrameSprite()
     {
-        if (_whiteBarSprite == null)
+        if (_gothicFrameSprite != null) return _gothicFrameSprite;
+        const int w = 36, h = 5;
+        Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
         {
-            Texture2D tex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-            tex.SetPixel(0, 0, Color.white);
-            tex.Apply();
-            _whiteBarSprite = Sprite.Create(tex, new Rect(0f, 0f, 1f, 1f), new Vector2(0f, 0.5f), 1f);
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        Color clear = Color.clear;
+        Color bronze = new Color(0.50f, 0.40f, 0.24f, 0.78f);
+        Color bronzeTip = new Color(0.62f, 0.50f, 0.30f, 0.90f);
+        Color iron = new Color(0.06f, 0.05f, 0.07f, 0.92f);
+        Color trough = new Color(0.04f, 0.03f, 0.05f, 0.72f);
+
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                Color c = clear;
+                if (y == 0 || y == 4)
+                {
+                    if (x == 1 || x == w - 2) c = bronze;
+                    else if (x >= 2 && x <= w - 3) c = iron;
+                }
+                else if (y == 1 || y == 3)
+                {
+                    if (x == 1 || x == w - 2) c = iron;
+                    else if (x >= 2 && x <= w - 3) c = trough;
+                }
+                else // y == 2 center
+                {
+                    if (x == 0 || x == w - 1) c = bronzeTip;
+                    else if (x == 1 || x == w - 2) c = iron;
+                    else c = trough;
+                }
+                tex.SetPixel(x, y, c);
+            }
         }
-        return _whiteBarSprite;
+        tex.Apply();
+        _gothicFrameSprite = Sprite.Create(tex, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 50f);
+        return _gothicFrameSprite;
+    }
+
+    private static Sprite GetGothicFillSprite()
+    {
+        if (_gothicFillSprite != null) return _gothicFillSprite;
+        const int w = 32, h = 3;
+        Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        Color top = new Color(1f, 1f, 1f, 0.96f);
+        Color mid = new Color(0.92f, 0.92f, 0.92f, 0.96f);
+        Color bot = new Color(0.62f, 0.62f, 0.62f, 0.96f);
+
+        for (int y = 0; y < h; y++)
+        {
+            Color rowColor = y == 2 ? top : (y == 1 ? mid : bot);
+            for (int x = 0; x < w; x++) tex.SetPixel(x, y, rowColor);
+        }
+        tex.Apply();
+        _gothicFillSprite = Sprite.Create(tex, new Rect(0f, 0f, w, h), new Vector2(0f, 0.5f), 50f);
+        return _gothicFillSprite;
+    }
+
+    private static Sprite GetGothicPipSprite()
+    {
+        if (_gothicPipSprite != null) return _gothicPipSprite;
+        const int size = 5;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        Color clear = Color.clear;
+        Color rim = new Color(0.28f, 0.25f, 0.28f, 0.95f);
+        Color mid = new Color(0.88f, 0.88f, 0.88f, 1f);
+        Color core = new Color(1f, 1f, 1f, 1f);
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                int d = Mathf.Abs(x - 2) + Mathf.Abs(y - 2);
+                Color c = d == 0 ? core : (d == 1 ? mid : (d == 2 ? rim : clear));
+                tex.SetPixel(x, y, c);
+            }
+        }
+        tex.Apply();
+        _gothicPipSprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 50f);
+        return _gothicPipSprite;
     }
 
     private class StatusBarVisual
     {
         public GameObject rootObj;
-        public SpriteRenderer bgRenderer;
+        public SpriteRenderer frameRenderer;
         public SpriteRenderer fillRenderer;
-        public float barWidth = 1.15f;
-        public float barHeight = 0.10f;
+        public SpriteRenderer pipRenderer;
 
-        public StatusBarVisual(Transform parent, string name, Color fillColor)
+        public StatusBarVisual(Transform parent, string name, Color fillColor, Color pipColor)
         {
             rootObj = new GameObject(name);
             rootObj.transform.SetParent(parent, false);
 
-            // Fondo (borde oscuro semitransparente)
-            GameObject bgObj = new GameObject("Bg");
-            bgObj.transform.SetParent(rootObj.transform, false);
-            bgObj.transform.localPosition = new Vector3(-barWidth * 0.5f - 0.02f, 0f, 0f);
-            bgObj.transform.localScale = new Vector3(barWidth + 0.04f, barHeight + 0.04f, 1f);
-            bgRenderer = bgObj.AddComponent<SpriteRenderer>();
-            bgRenderer.sprite = GetBarSprite();
-            bgRenderer.color = new Color(0f, 0f, 0f, 0.85f);
-            bgRenderer.sortingOrder = 30000;
+            GameObject frameObj = new GameObject("Frame");
+            frameObj.transform.SetParent(rootObj.transform, false);
+            frameObj.transform.localPosition = new Vector3(0.04f, 0f, 0f);
+            frameRenderer = frameObj.AddComponent<SpriteRenderer>();
+            frameRenderer.sprite = GetGothicFrameSprite();
+            frameRenderer.color = Color.white;
+            frameRenderer.sortingOrder = 30000;
 
-            // Relleno (verde o rojo)
             GameObject fillObj = new GameObject("Fill");
             fillObj.transform.SetParent(rootObj.transform, false);
-            fillObj.transform.localPosition = new Vector3(-barWidth * 0.5f, 0f, 0f);
-            fillObj.transform.localScale = new Vector3(barWidth, barHeight, 1f);
+            fillObj.transform.localPosition = new Vector3(-0.28f, 0f, 0f);
             fillRenderer = fillObj.AddComponent<SpriteRenderer>();
-            fillRenderer.sprite = GetBarSprite();
+            fillRenderer.sprite = GetGothicFillSprite();
             fillRenderer.color = fillColor;
             fillRenderer.sortingOrder = 30001;
+
+            GameObject pipObj = new GameObject("Pip");
+            pipObj.transform.SetParent(rootObj.transform, false);
+            pipObj.transform.localPosition = new Vector3(-0.37f, 0f, 0f);
+            pipRenderer = pipObj.AddComponent<SpriteRenderer>();
+            pipRenderer.sprite = GetGothicPipSprite();
+            pipRenderer.color = pipColor;
+            pipRenderer.sortingOrder = 30002;
 
             rootObj.SetActive(false);
         }
@@ -149,13 +238,14 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
         {
             fillRatio = Mathf.Clamp01(fillRatio);
             rootObj.transform.localPosition = new Vector3(0f, yOffset, 0f);
-            fillRenderer.transform.localScale = new Vector3(barWidth * fillRatio, barHeight, 1f);
+            fillRenderer.transform.localScale = new Vector3(fillRatio, 1f, 1f);
             if (!rootObj.activeSelf) rootObj.SetActive(true);
         }
 
-        public void SetColor(Color c)
+        public void SetColor(Color fillColor, Color pipColor)
         {
-            if (fillRenderer != null) fillRenderer.color = c;
+            if (fillRenderer != null) fillRenderer.color = fillColor;
+            if (pipRenderer != null) pipRenderer.color = pipColor;
         }
 
         public void Hide()
@@ -267,29 +357,45 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
         barsContainerObj.transform.SetParent(transform, false);
         barsContainerObj.transform.localPosition = Vector3.zero;
 
-        poisonBar = new StatusBarVisual(barsContainerObj.transform, "PoisonBar", new Color(0.25f, 0.95f, 0.35f, 1f));
-        bleedBar = new StatusBarVisual(barsContainerObj.transform, "BleedBar", new Color(1f, 0.22f, 0.25f, 1f));
-        curseBar = new StatusBarVisual(barsContainerObj.transform, "CurseBar", new Color(0.7f, 0.4f, 1f, 1f));
-        electricBar = new StatusBarVisual(barsContainerObj.transform, "ElectricBar", new Color(0.45f, 0.9f, 1f, 1f));
+        poisonBar = new StatusBarVisual(barsContainerObj.transform, "PoisonBar",
+            new Color(0.28f, 0.76f, 0.38f, 0.92f), new Color(0.55f, 0.98f, 0.55f, 0.98f));
+        bleedBar = new StatusBarVisual(barsContainerObj.transform, "BleedBar",
+            new Color(0.80f, 0.16f, 0.20f, 0.94f), new Color(1.00f, 0.35f, 0.35f, 0.98f));
+        curseBar = new StatusBarVisual(barsContainerObj.transform, "CurseBar",
+            new Color(0.58f, 0.32f, 0.82f, 0.92f), new Color(0.82f, 0.55f, 1.00f, 0.98f));
+        electricBar = new StatusBarVisual(barsContainerObj.transform, "ElectricBar",
+            new Color(0.36f, 0.78f, 0.92f, 0.90f), new Color(0.75f, 0.96f, 1.00f, 0.98f));
     }
 
     private float GetEnemyTopY()
     {
         try
         {
+            float bestMaxY = float.MinValue;
+            if (spriteRenderers != null)
+            {
+                for (int i = 0; i < spriteRenderers.Length; i++)
+                {
+                    SpriteRenderer sr = spriteRenderers[i];
+                    if (sr != null && sr.enabled && sr.gameObject.activeInHierarchy && sr.bounds.size.y > 0.1f)
+                    {
+                        if (sr.bounds.max.y > bestMaxY) bestMaxY = sr.bounds.max.y;
+                    }
+                }
+            }
+            if (bestMaxY > float.MinValue)
+            {
+                return (bestMaxY - transform.position.y) + 0.18f;
+            }
+
             Collider2D col = GetComponentInChildren<Collider2D>();
             if (col != null && col.bounds.size.y > 0.1f)
             {
-                return col.bounds.max.y - transform.position.y + 0.3f;
-            }
-            SpriteRenderer sr = GetComponentInChildren<SpriteRenderer>();
-            if (sr != null && sr.bounds.size.y > 0.1f)
-            {
-                return sr.bounds.max.y - transform.position.y + 0.3f;
+                return (col.bounds.max.y - transform.position.y) + 0.22f;
             }
         }
-        catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemyElementalStatusController.cs:290"); }
-        return 2.3f;
+        catch (System.Exception __swallowed) { SwallowedExceptions.Report(__swallowed, "EnemyElementalStatusController.cs:GetEnemyTopY"); }
+        return 2.0f;
     }
 
     private float GetEnemyMaxHealth()
@@ -1312,6 +1418,16 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
     {
         if (barsContainerObj == null) return;
 
+        if (!CoopGameConfig.ShowElementalStatusBars)
+        {
+            poisonBar?.Hide();
+            bleedBar?.Hide();
+            curseBar?.Hide();
+            electricBar?.Hide();
+            if (barsContainerObj.activeSelf) barsContainerObj.SetActive(false);
+            return;
+        }
+
         bool poisonActive = poisonRemainingTime > 0f;
         bool bleedActive = bleedProgressiveRemainingTime > 0f || bleedStacks > 0;
         bool curseActive = curseRemaining > 0f;
@@ -1329,13 +1445,18 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
 
         if (!barsContainerObj.activeSelf) barsContainerObj.SetActive(true);
 
-        float topY = Mathf.Clamp(GetEnemyTopY(), 1.1f, 4.0f);
+        // Keep bars filling left-to-right regardless of enemy horizontal flip.
+        float flipSign = transform.lossyScale.x < 0f ? -1f : 1f;
+        barsContainerObj.transform.localScale = new Vector3(flipSign, 1f, 1f);
+
+        float topY = Mathf.Clamp(GetEnemyTopY(), 0.9f, 4.2f);
+        const float StackStep = 0.115f;
         int slot = 0;
 
         if (poisonActive)
         {
             float poisonFill = Mathf.Clamp01(poisonRemainingTime / Mathf.Max(0.1f, poisonMaxDuration));
-            poisonBar.SetFill(poisonFill, topY + 0.16f * slot++);
+            poisonBar.SetFill(poisonFill, topY + StackStep * slot++);
         }
         else poisonBar.Hide();
 
@@ -1344,27 +1465,27 @@ internal sealed class EnemyElementalStatusController : MonoBehaviour
             if (bleedProgressiveRemainingTime > 0f)
             {
                 float bleedFill = Mathf.Clamp01(bleedProgressiveRemainingTime / Mathf.Max(0.1f, bleedProgressiveMaxDuration));
-                bleedBar.SetColor(new Color(1f, 0.22f, 0.25f, 1f));
-                bleedBar.SetFill(bleedFill, topY + 0.16f * slot++);
+                bleedBar.SetColor(new Color(0.80f, 0.16f, 0.20f, 0.94f), new Color(1.00f, 0.35f, 0.35f, 0.98f));
+                bleedBar.SetFill(bleedFill, topY + StackStep * slot++);
             }
             else
             {
                 float stackFill = Mathf.Clamp01((float)bleedStacks / Mathf.Max(1, bleedThreshold));
-                bleedBar.SetColor(new Color(0.95f, 0.5f, 0.25f, 0.85f));
-                bleedBar.SetFill(stackFill, topY + 0.16f * slot++);
+                bleedBar.SetColor(new Color(0.74f, 0.36f, 0.20f, 0.85f), new Color(0.95f, 0.58f, 0.34f, 0.95f));
+                bleedBar.SetFill(stackFill, topY + StackStep * slot++);
             }
         }
         else bleedBar.Hide();
 
         if (curseActive)
         {
-            curseBar.SetFill(curseRemaining / Mathf.Max(0.1f, curseMaxDuration), topY + 0.16f * slot++);
+            curseBar.SetFill(curseRemaining / Mathf.Max(0.1f, curseMaxDuration), topY + StackStep * slot++);
         }
         else curseBar.Hide();
 
         if (electricActive)
         {
-            electricBar.SetFill((float)electricHitCount / Mathf.Max(1, electricThresholdCache), topY + 0.16f * slot++);
+            electricBar.SetFill((float)electricHitCount / Mathf.Max(1, electricThresholdCache), topY + StackStep * slot++);
         }
         else electricBar.Hide();
     }

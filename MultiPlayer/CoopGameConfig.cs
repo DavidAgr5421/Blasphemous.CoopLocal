@@ -59,6 +59,8 @@ internal static class CoopGameConfig
     public static bool IsCoopEnabled = true;
     public static int PlayerCount = 2; // 1 a 4
     public static bool EnableElementalUpgrades = true;
+    public static bool ShowDamageNumbers = true;
+    public static bool ShowElementalStatusBars = true;
     public static bool VerboseDebugLog = false;
     public static bool EnableRoomScaling = true; // debug, no persistido: desactiva el escalado por sala/zona (HP y daño enemigo)
 
@@ -377,6 +379,8 @@ internal static class CoopGameConfig
             StringBuilder sb = new StringBuilder();
             sb.AppendLine($"IsCoopEnabled={IsCoopEnabled}");
             sb.AppendLine($"EnableElementalUpgrades={EnableElementalUpgrades}");
+            sb.AppendLine($"ShowDamageNumbers={ShowDamageNumbers}");
+            sb.AppendLine($"ShowElementalStatusBars={ShowElementalStatusBars}");
             sb.AppendLine($"VerboseDebugLog={VerboseDebugLog}");
             sb.AppendLine($"PlayerCount={PlayerCount}");
             sb.AppendLine($"TreeOffsetX={TreeOffsetX.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
@@ -485,6 +489,14 @@ internal static class CoopGameConfig
                 else if (key.Equals("EnableElementalUpgrades", StringComparison.OrdinalIgnoreCase))
                 {
                     if (bool.TryParse(val, out bool b)) EnableElementalUpgrades = b;
+                }
+                else if (key.Equals("ShowDamageNumbers", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (bool.TryParse(val, out bool b)) ShowDamageNumbers = b;
+                }
+                else if (key.Equals("ShowElementalStatusBars", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (bool.TryParse(val, out bool b)) ShowElementalStatusBars = b;
                 }
                 else if (key.Equals("VerboseDebugLog", StringComparison.OrdinalIgnoreCase))
                 {
