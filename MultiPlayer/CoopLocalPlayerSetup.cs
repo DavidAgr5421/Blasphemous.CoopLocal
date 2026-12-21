@@ -52,6 +52,7 @@ internal static class CoopLocalPlayerSetup
         }
         else
         {
+            CoopGameConfig.IsCoopEnabled = n >= 2;
             CoopGameConfig.PlayerCount = Math.Max(1, n);
         }
 

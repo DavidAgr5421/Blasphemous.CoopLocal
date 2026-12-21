@@ -83,6 +83,18 @@ internal static class Player2ModeIndicator
     internal static void Show(Player2InputMode mode)
     {
         int kbIdx = Player2Input.ActiveKeyboardPlayerIndex;
+        if (kbIdx < 0)
+        {
+            EnsureCreated();
+            if (label != null)
+            {
+                visibleUntil = Time.unscaledTime + DisplaySeconds;
+                label.gameObject.SetActive(true);
+                label.text = CoopLoc.T("Solo mandos (sin teclado)", "Controllers only (no keyboard)");
+                label.color = Color.white;
+            }
+            return;
+        }
         ShowPlayer(kbIdx, CoopPlayerRegistry.GetDisplayName(kbIdx));
     }
 

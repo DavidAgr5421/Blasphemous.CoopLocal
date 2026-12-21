@@ -39,7 +39,7 @@ internal sealed class CoopPlayerListScreen
 
     private readonly Font font;
     private GameObject root;
-    private Text titleText, subtitleText, statusText, legendText;
+    private Text titleText, subtitleText, statusText, f9TipText, legendText;
     private readonly Image[] rowBgs = new Image[MaxRows];
     private readonly Text[] rowNames = new Text[MaxRows];
     private readonly Text[] rowModes = new Text[MaxRows];
@@ -131,8 +131,9 @@ internal sealed class CoopPlayerListScreen
         startObj = MakeButton("StartButton", new Vector2(-230f, -192f), new Vector2(420f, 52f), out startBg, out startText);
         backObj = MakeButton("BackButton", new Vector2(230f, -192f), new Vector2(420f, 52f), out backBg, out backText);
 
-        statusText = AddText(root.transform, "Status", new Vector2(0f, -262f), new Vector2(1200f, 30f), 16, TextAnchor.MiddleCenter, new Color(0.45f, 0.85f, 0.95f, 1f));
-        legendText = AddText(root.transform, "Legend", new Vector2(0f, -330f), new Vector2(1240f, 30f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
+        statusText = AddText(root.transform, "Status", new Vector2(0f, -250f), new Vector2(1200f, 28f), 16, TextAnchor.MiddleCenter, new Color(0.45f, 0.85f, 0.95f, 1f));
+        f9TipText = AddText(root.transform, "F9Tip", new Vector2(0f, -288f), new Vector2(1240f, 28f), 14, TextAnchor.MiddleCenter, new Color(0.95f, 0.85f, 0.50f, 1f));
+        legendText = AddText(root.transform, "Legend", new Vector2(0f, -328f), new Vector2(1240f, 28f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
         legendText.text = "[Arriba/Abajo] Seleccionar   |   [Izq/Der / Enter / A] Cambiar control   |   [Esc / B] Atrás";
 
         root.SetActive(false);
@@ -401,6 +402,9 @@ internal sealed class CoopPlayerListScreen
         SetButton(statusBarsObj, statusBarsBg, statusBarsText, true, item == ItemStatusBars, barLabel, barBgColor);
         SetButton(startObj, startBg, startText, true, item == ItemStart, request.StartLabel, new Color(0.12f, 0.28f, 0.16f, 0.95f));
         SetButton(backObj, backBg, backText, true, item == ItemBack, request.BackLabel, new Color(0.25f, 0.12f, 0.10f, 0.95f));
+        f9TipText.text = CoopLoc.T(
+            "En partida: pulsa [F9] para activar o rotar el teclado entre jugadores (o cambia el control en el menú de pausa).",
+            "In match: press [F9] to activate or rotate keyboard control (or switch device in the pause menu).");
         legendText.text = CoopLoc.T(
             "[Arriba/Abajo] Seleccionar   |   [Izq/Der / Enter / A] Cambiar control   |   [Esc / B] Atrás",
             "[Up/Down] Select   |   [Left/Right / Enter / A] Change input   |   [Esc / B] Back",

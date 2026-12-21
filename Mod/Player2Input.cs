@@ -118,39 +118,153 @@ internal static class Player2Input
 {
     private const KeyCode ToggleKey = KeyCode.F9;
 
-    internal static int ActiveKeyboardPlayerIndex { get; private set; } = 0; // 0=P1, 1=P2, 2=P3, 3=P4
+    internal static int ActiveKeyboardPlayerIndex { get; private set; } = 0; // -1=none (all controllers), 0=P1, 1=P2, 2=P3, 3=P4
 
     internal static Player2InputMode Mode { get; set; } = Player2InputMode.Gamepad;
 
-    /// <summary>
-    /// F9: intercambia teclado y mando SOLO entre los jugadores locales de esta PC (los puestos online no cuentan).
-    /// Con un único jugador local no hace nada (se controla como en vanilla).
-    /// </summary>
-    internal static void CycleKeyboardPlayer()
+    internal static List<int> GetActiveLocalSlots()
     {
         int activeCount = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4) : 1;
-        if (activeCount <= 1) return;
-
         var local = new List<int>();
         for (int i = 0; i < activeCount; i++)
         {
             if (CoopGameConfig.Slots[i].Device != CoopDeviceType.RemoteSteam) local.Add(i);
         }
-        if (local.Count <= 1) return;
+        return local;
+    }
+
+    /// <summary>
+    /// F9: intercambia teclado y mando SOLO entre los jugadores locales de esta PC (los puestos online no cuentan).
+    /// Si todos los jugadores locales usan mando, abre un selector para elegir quién tomará el teclado.
+    /// </summary>
+    internal static void CycleKeyboardPlayer()
+    {
+        if (CoopPlayerPauseMenu.IsOpen || PrieDieuCoopSync.IsKneeling || CoopGameSetupUI.IsOpen || HudLayoutDebugEditor.IsOpen
+            || CoopDebugMenu.IsOpen || Combat.BossDebugTeleportManager.IsMenuOpen || CoopJoinLobbyUI.IsOpen
+            || !CoopGameplayState.IsInMatch()) return;
+        if (Gameplay.UI.UIController.instance != null && Gameplay.UI.UIController.instance.IsShowingMenu) return;
+
+        var local = GetActiveLocalSlots();
+        if (local.Count == 0) return;
 
         // El punto de partida es el puesto local que realmente tiene el teclado.
-        int pos = local.IndexOf(ActiveKeyboardPlayerIndex);
+        int pos = -1;
         for (int k = 0; k < local.Count; k++)
         {
             if (CoopGameConfig.Slots[local[k]].Device == CoopDeviceType.Keyboard) { pos = k; break; }
         }
-        if (pos < 0) pos = 0;
+        if (pos < 0)
+        {
+            CoopPlayerPauseMenu.OpenKeyboardSelector();
+            return;
+        }
+        if (local.Count <= 1) return;
         ApplyKeyboardPlayer(local[(pos + 1) % local.Count], announce: true);
+    }
+
+    /// <summary>
+    /// Assigns a physical gamepad (identified by pressing a button on it) to <paramref name="slotIndex"/> in-match.
+    /// Returns null on success, or a localized user-facing error message if the gamepad is already bound to another local player.
+    /// </summary>
+    internal static string TryAssignControllerToSlot(int slotIndex, Rewired.Joystick pad)
+    {
+        if (slotIndex < 0 || slotIndex >= CoopGameConfig.Slots.Length || pad == null)
+            return CoopLoc.T("Mando no válido", "Invalid controller");
+        string key = Player2Pad.JoystickKey(pad);
+        if (string.IsNullOrEmpty(key))
+            return CoopLoc.T("No se pudo identificar el mando", "Could not identify controller");
+
+        var local = GetActiveLocalSlots();
+        int otherUnboundUsingSamePad = -1;
+        int otherPadUsers = 0;
+        for (int k = 0; k < local.Count; k++)
+        {
+            int idx = local[k];
+            if (idx == slotIndex) continue;
+            PlayerSlotConfig other = CoopGameConfig.Slots[idx];
+            if (other.Device < CoopDeviceType.Gamepad1 || other.Device > CoopDeviceType.Gamepad4) continue;
+            otherPadUsers++;
+            if (!string.IsNullOrEmpty(other.JoystickKey))
+            {
+                if (other.JoystickKey == key)
+                    return CoopLoc.T("Ese mando ya está asignado a P", "That controller is already assigned to P") + (idx + 1);
+            }
+            else if (Player2Pad.GetPadForSlot(idx) == pad)
+            {
+                otherUnboundUsingSamePad = idx;
+            }
+        }
+
+        int connectedCount = Rewired.ReInput.isReady && Rewired.ReInput.controllers != null && Rewired.ReInput.controllers.Joysticks != null
+            ? Rewired.ReInput.controllers.Joysticks.Count : 0;
+        if (otherUnboundUsingSamePad >= 0 && connectedCount <= otherPadUsers)
+        {
+            return CoopLoc.T("Ese mando ya está asignado a P", "That controller is already assigned to P") + (otherUnboundUsingSamePad + 1);
+        }
+
+        int preferredIdx = Player2Pad.JoystickIndexOf(pad);
+        bool[] taken = new bool[4];
+        for (int k = 0; k < local.Count; k++)
+        {
+            int idx = local[k];
+            if (idx == slotIndex || idx == otherUnboundUsingSamePad) continue;
+            CoopDeviceType d = CoopGameConfig.Slots[idx].Device;
+            if (d >= CoopDeviceType.Gamepad1 && d <= CoopDeviceType.Gamepad4)
+                taken[(int)d - (int)CoopDeviceType.Gamepad1] = true;
+        }
+
+        int chosenPadSlot = (preferredIdx >= 0 && preferredIdx < 4 && !taken[preferredIdx]) ? preferredIdx : -1;
+        if (chosenPadSlot < 0)
+        {
+            for (int g = 0; g < 4; g++) { if (!taken[g]) { chosenPadSlot = g; break; } }
+        }
+        if (chosenPadSlot < 0) chosenPadSlot = 0;
+        taken[chosenPadSlot] = true;
+
+        if (otherUnboundUsingSamePad >= 0)
+        {
+            int fallbackSlot = -1;
+            for (int g = 0; g < 4; g++) { if (!taken[g]) { fallbackSlot = g; break; } }
+            if (fallbackSlot >= 0)
+            {
+                taken[fallbackSlot] = true;
+                CoopGameConfig.Slots[otherUnboundUsingSamePad].Device = (CoopDeviceType)((int)CoopDeviceType.Gamepad1 + fallbackSlot);
+            }
+        }
+
+        CoopGameConfig.Slots[slotIndex].Device = (CoopDeviceType)((int)CoopDeviceType.Gamepad1 + chosenPadSlot);
+        CoopGameConfig.Slots[slotIndex].JoystickKey = key;
+
+        int kbHolder = -1;
+        for (int k = 0; k < local.Count; k++)
+        {
+            if (CoopGameConfig.Slots[local[k]].Device == CoopDeviceType.Keyboard) { kbHolder = local[k]; break; }
+        }
+        ActiveKeyboardPlayerIndex = kbHolder;
+        Mode = (ActiveKeyboardPlayerIndex == 1) ? Player2InputMode.Keyboard : Player2InputMode.Gamepad;
+
+        Player2Pad.ResetBindingLog();
+        CoopGameConfig.ApplyToRegistry();
+        ApplyExclusiveDevices();
+        CoopGameConfig.Save();
+
+        LogModeAndControllers($"[PauseMenu] P{slotIndex + 1} asignado a Mando {preferredIdx + 1} ({key}).");
+        return null;
     }
 
     internal static void ApplyKeyboardPlayer(int playerIndex, bool announce = false)
     {
         int activeCount = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 2, 4) : 1;
+        if (playerIndex < 0)
+        {
+            ActiveKeyboardPlayerIndex = -1;
+            Mode = Player2InputMode.Gamepad;
+            CoopGameConfig.ApplyToRegistry();
+            ApplyExclusiveDevices();
+            if (announce) Player2ModeIndicator.Show(Mode);
+            LogModeAndControllers("All local players on controllers (no keyboard owner).");
+            return;
+        }
         if (playerIndex >= activeCount)
         {
             playerIndex = 0;
@@ -507,9 +621,21 @@ internal static class Player2Input
         if (Framework.Managers.Core.Logic == null || Framework.Managers.Core.Logic.Penitent == null) return;
         if (!CoopGameplayState.IsInMatch()) return;
 
+        if (Input.GetKeyDown(ToggleKey))
+        {
+            CycleKeyboardPlayer();
+            return;
+        }
+
+        if (ActiveKeyboardPlayerIndex < 0 && Input.GetKeyDown(KeyCode.Escape))
+        {
+            CoopPlayerPauseMenu.OpenMenu(0);
+            return;
+        }
+
         if (Input.GetKeyDown(KeyCode.Tab))
         {
-            if (!CoopGameConfig.IsCoopEnabled)
+            if (!CoopGameConfig.IsCoopEnabled || ActiveKeyboardPlayerIndex < 0)
             {
                 CoopPlayerPauseMenu.OpenMenu(0);
             }
@@ -558,14 +684,7 @@ internal static class Player2Input
             }
         }
 
-        if (Input.GetKeyDown(ToggleKey) && !Blasphemous.CoopLocal.MultiPlayer.CoopNetworkManager.IsOnlineClient)
-        {
-            CycleKeyboardPlayer();
-        }
-        else
-        {
-            EnsureExclusiveDevices();
-        }
+        EnsureExclusiveDevices();
 
         if (Mode == Player2InputMode.Gamepad)
         {

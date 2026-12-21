@@ -147,7 +147,8 @@ public class CoopMatchConfigUI : MonoBehaviour
             CoopSaveManager.ApplyConfigToGame(slotData);
 
             // Una fila por jugador de la partida guardada (1 a 4; los puestos online y saltar se mantienen)
-            model = CoopLocalPlayerSetup.BuildModel(CoopGameConfig.PlayerCount, 1, allowOnline: true, allowSkip: true);
+            int initialCount = CoopGameConfig.IsCoopEnabled ? Mathf.Clamp(CoopGameConfig.PlayerCount, 1, 4) : 1;
+            model = CoopLocalPlayerSetup.BuildModel(initialCount, 1, allowOnline: true, allowSkip: true);
             for (int i = 0; i < model.Count; i++) model[i].JoystickKey = "";
             EnsureRoomCodeIfOnline();
 

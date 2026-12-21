@@ -52,12 +52,13 @@ public class LocalPlayerListModelTests
     }
 
     [Fact]
-    public void KeyboardOwner_PassesOn_WhenItsRowLeavesKeyboard()
+    public void AllLocalPlayers_MayUseControllers()
     {
         LocalPlayerListModel m = TwoPlayers();
         Assert.True(m.CycleMode(1, 1)); // keyboard -> controller
+        Assert.Equal(LocalPlayerMode.Controller, m[0].Mode);
         Assert.Equal(LocalPlayerMode.Controller, m[1].Mode);
-        Assert.Equal(LocalPlayerMode.Keyboard, m[0].Mode);
+        Assert.Equal(-1, m.KeyboardHolder);
     }
 
     [Fact]
@@ -86,7 +87,7 @@ public class LocalPlayerListModelTests
     }
 
     [Fact]
-    public void LeavingKeyboardForOnline_PassesKeyboardToALocalRow()
+    public void LeavingKeyboardForOnline_DoesNotForceKeyboardOntoControllers()
     {
         LocalPlayerListModel m = new LocalPlayerListModel(1, true);
         m.AddRaw(LocalPlayerMode.Controller, "");
@@ -94,7 +95,9 @@ public class LocalPlayerListModelTests
         m.AddRaw(LocalPlayerMode.Controller, "");
         Assert.True(m.SetMode(1, LocalPlayerMode.Online));
         Assert.Equal(LocalPlayerMode.Online, m[1].Mode);
-        Assert.Equal(LocalPlayerMode.Keyboard, m[2].Mode);
+        Assert.Equal(LocalPlayerMode.Controller, m[0].Mode);
+        Assert.Equal(LocalPlayerMode.Controller, m[2].Mode);
+        Assert.Equal(-1, m.KeyboardHolder);
     }
 
     [Fact]
@@ -140,7 +143,8 @@ public class LocalPlayerListModelTests
         noKeyboard.AddRaw(LocalPlayerMode.Controller, "I:a");
         noKeyboard.AddRaw(LocalPlayerMode.Controller, "I:a");
         noKeyboard.Normalize();
-        Assert.Equal(LocalPlayerMode.Keyboard, noKeyboard[0].Mode);
+        Assert.Equal(LocalPlayerMode.Controller, noKeyboard[0].Mode);
+        Assert.Equal(-1, noKeyboard.KeyboardHolder);
         Assert.Equal("I:a", noKeyboard[1].JoystickKey);
         Assert.Equal("", noKeyboard[2].JoystickKey); // a gamepad cannot be bound twice
     }
@@ -157,7 +161,7 @@ public class LocalPlayerListModelTests
     }
 
     [Fact]
-    public void Skip_OnlyAfterFirstRow_AndPassesKeyboardToActiveLocalRow()
+    public void Skip_OnlyAfterFirstRow_DoesNotForceKeyboardOntoControllers()
     {
         LocalPlayerListModel m = new LocalPlayerListModel(1, true, true);
         m.AddRaw(LocalPlayerMode.Controller, "I:a");
@@ -170,6 +174,8 @@ public class LocalPlayerListModelTests
         Assert.True(m.SetMode(1, LocalPlayerMode.Skip));
         Assert.Equal(LocalPlayerMode.Skip, m[1].Mode);
         Assert.Equal(2, m.LocalCount);
-        Assert.Equal(LocalPlayerMode.Keyboard, m[2].Mode);
+        Assert.Equal(LocalPlayerMode.Controller, m[0].Mode);
+        Assert.Equal(LocalPlayerMode.Controller, m[2].Mode);
+        Assert.Equal(-1, m.KeyboardHolder);
     }
 }

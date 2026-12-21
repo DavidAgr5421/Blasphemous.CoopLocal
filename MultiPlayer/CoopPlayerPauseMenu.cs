@@ -25,11 +25,13 @@ public class CoopPlayerPauseMenu : MonoBehaviour
     private List<Text> mainOptionTexts = new List<Text>();
     private int selectedMainIndex = 0;
     // Opciones del menú.
-    private static readonly string[] GuestOptionIds = { "resume", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
-    private static readonly string[] HostOptionIds = { "resume", "online", "copy", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
+    private static readonly string[] GuestKbOptionIds = { "resume", "to_controller", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
+    private static readonly string[] GuestPadOptionIds = { "resume", "to_keyboard", "bind_pad", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
+    private static readonly string[] HostKbOptionIds = { "resume", "to_controller", "online", "copy", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
+    private static readonly string[] HostPadOptionIds = { "resume", "to_keyboard", "bind_pad", "online", "copy", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
     // Online client (this PC joined someone else's room): its own name / color / skin can be changed in game.
     private static readonly string[] ClientOptionIds = { "resume", "name", "color", "skin", "camera", "keyboard", "dmgnums", "statusbars", "controls", "reset", "exit" };
-    private const int MaxOptions = 11;
+    private const int MaxOptions = 12;
 
     private static bool IsClientMenu(int slot)
     {
@@ -49,7 +51,10 @@ public class CoopPlayerPauseMenu : MonoBehaviour
     private string[] CurrentOptionIds()
     {
         if (IsClientMenu(ActiveSlotIndex)) return ClientOptionIds;
-        return ActiveSlotIndex == 0 ? HostOptionIds : GuestOptionIds;
+        bool isKb = ActiveSlotIndex >= 0 && ActiveSlotIndex < CoopGameConfig.Slots.Length
+            && CoopGameConfig.Slots[ActiveSlotIndex].Device == CoopDeviceType.Keyboard;
+        if (ActiveSlotIndex == 0) return isKb ? HostKbOptionIds : HostPadOptionIds;
+        return isKb ? GuestKbOptionIds : GuestPadOptionIds;
     }
 
     private string OptionLabel(string id)
@@ -57,6 +62,9 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         switch (id)
         {
             case "resume": return CoopLoc.T("Reanudar Partida", "Resume Match");
+            case "to_keyboard": return CoopLoc.T("Cambiar control a Teclado", "Switch Control to Keyboard");
+            case "to_controller": return CoopLoc.T("Cambiar control a Mando", "Switch Control to Controller");
+            case "bind_pad": return CoopLoc.T("Asignar / Cambiar Mando", "Bind / Change Controller");
             case "controls": return CoopLoc.T("Ver y Configurar Controles", "View & Configure Controls");
             case "reset": return CoopLoc.T("Restablecer Controles por Defecto", "Reset Controls to Default");
             case "exit": return CoopLoc.T("Salir al Menú Principal", "Exit to Main Menu");
@@ -125,6 +133,19 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         CoopAction.Right
     };
 
+    private GameObject padBindOverlay;
+    private Text padBindTitleText;
+    private Text padBindInfoText;
+    private Text padBindErrorText;
+    private Text padBindLegendText;
+    private bool isBindingPad = false;
+    private float padBindCooldown = 0f;
+    private int padBindLastCount = -1;
+
+    private bool isKeyboardSelectorMode = false;
+    private List<int> keyboardSelectorSlots = new List<int>();
+    private readonly Blasphemous.CoopLocal.MultiPlayer.CoopMenuNav kbSelectorNav = new Blasphemous.CoopLocal.MultiPlayer.CoopMenuNav();
+
     private Font gameFont;
 
     // Players list (online host / main client of a PC): one row per player of the session, rendered from the roster.
@@ -155,6 +176,15 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         if (!CoopGameplayState.IsInMatch()) return;
         Initialize();
         _instance.Show(slotIndex);
+    }
+
+    public static void OpenKeyboardSelector()
+    {
+        if (!CoopGameplayState.IsInMatch()) return;
+        var local = Player2Input.GetActiveLocalSlots();
+        if (local.Count == 0) return;
+        Initialize();
+        _instance.ShowKeyboardSelector(local);
     }
 
     public static void CloseMenu()
@@ -267,12 +297,12 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             GameObject optObj = new GameObject($"Option_{i}");
             optObj.transform.SetParent(mainViewObj.transform, false);
             RectTransform optRt = optObj.AddComponent<RectTransform>();
-            optRt.anchoredPosition = new Vector2(0f, 198f - (i * 38f));
-            optRt.sizeDelta = new Vector2(780f, 36f);
+            optRt.anchoredPosition = new Vector2(0f, 204f - (i * 35f));
+            optRt.sizeDelta = new Vector2(780f, 33f);
 
             Text optText = optObj.AddComponent<Text>();
             optText.font = gameFont;
-            optText.fontSize = 20;
+            optText.fontSize = 19;
             optText.alignment = TextAnchor.MiddleCenter;
             optText.color = Color.white;
             Outline optOutline = optObj.AddComponent<Outline>();
@@ -340,6 +370,24 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         legendText.fontSize = 15;
         legendText.alignment = TextAnchor.MiddleCenter;
         legendText.color = new Color(0.70f, 0.70f, 0.70f, 1f);
+
+        // Overlay para vincular un mando físico pulsando cualquier botón (último hijo = siempre encima)
+        padBindOverlay = new GameObject("PadBindOverlay");
+        padBindOverlay.transform.SetParent(panelObj.transform, false);
+        RectTransform pboRt = padBindOverlay.AddComponent<RectTransform>();
+        pboRt.anchorMin = new Vector2(0.5f, 0.5f);
+        pboRt.anchorMax = new Vector2(0.5f, 0.5f);
+        pboRt.pivot = new Vector2(0.5f, 0.5f);
+        pboRt.sizeDelta = new Vector2(900f, 680f);
+        Image pboImg = padBindOverlay.AddComponent<Image>();
+        pboImg.color = new Color(0.03f, 0.03f, 0.04f, 0.96f);
+        pboImg.raycastTarget = false;
+
+        padBindTitleText = RosterText(padBindOverlay.transform, "PadBindTitle", new Vector2(0f, 90f), new Vector2(840f, 60f), 24, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.45f, 1f));
+        padBindInfoText = RosterText(padBindOverlay.transform, "PadBindInfo", new Vector2(0f, 20f), new Vector2(840f, 36f), 18, TextAnchor.MiddleCenter, Color.white);
+        padBindErrorText = RosterText(padBindOverlay.transform, "PadBindError", new Vector2(0f, -45f), new Vector2(840f, 36f), 17, TextAnchor.MiddleCenter, new Color(1f, 0.55f, 0.45f, 1f));
+        padBindLegendText = RosterText(padBindOverlay.transform, "PadBindLegend", new Vector2(0f, -240f), new Vector2(840f, 30f), 14, TextAnchor.MiddleCenter, new Color(0.65f, 0.65f, 0.65f, 1f));
+        padBindOverlay.SetActive(false);
 
         BuildRosterPanel();
 
@@ -464,8 +512,11 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         CreateUI();
         ActiveSlotIndex = slotIndex;
         IsOpen = true;
+        isKeyboardSelectorMode = false;
         isInControlsView = false;
         isListeningForInput = false;
+        isBindingPad = false;
+        if (padBindOverlay != null) padBindOverlay.SetActive(false);
         isEditingName = false;
         selectedMainIndex = 0;
         selectedControlIndex = 0;
@@ -494,6 +545,45 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         UpdateHeaderAndViews();
     }
 
+    private void ShowKeyboardSelector(List<int> localSlots)
+    {
+        CreateUI();
+        bool alreadyPaused = IsOpen;
+        ActiveSlotIndex = 0;
+        IsOpen = true;
+        isKeyboardSelectorMode = true;
+        keyboardSelectorSlots = localSlots ?? new List<int>();
+        isInControlsView = false;
+        isListeningForInput = false;
+        isBindingPad = false;
+        if (padBindOverlay != null) padBindOverlay.SetActive(false);
+        isEditingName = false;
+        selectedMainIndex = 0;
+        listenCooldownTimer = 0.25f;
+        kbSelectorNav.Reset();
+
+        if (UnityEngine.EventSystems.EventSystem.current != null)
+        {
+            UnityEngine.EventSystems.EventSystem.current.sendNavigationEvents = false;
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+        }
+
+        if (!alreadyPaused && Core.Logic != null)
+        {
+            Core.Logic.PauseGame();
+        }
+
+        if (Core.Audio != null)
+        {
+            Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+        }
+
+        CoopGameSetupUI.ApplyGameFont(rootCanvasObj);
+        rootCanvasObj.SetActive(true);
+        CoopUiFontScaler.NotifyMenuShown();
+        UpdateHeaderAndViews();
+    }
+
     public static int LastClosedFrame = -100;
 
     public void Hide()
@@ -501,8 +591,11 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         LastClosedFrame = Time.frameCount;
         IsOpen = false;
         ActiveSlotIndex = -1;
+        isKeyboardSelectorMode = false;
         isInControlsView = false;
         isListeningForInput = false;
+        isBindingPad = false;
+        if (padBindOverlay != null) padBindOverlay.SetActive(false);
         isEditingName = false;
 
         if (rootCanvasObj != null)
@@ -534,6 +627,53 @@ public class CoopPlayerPauseMenu : MonoBehaviour
 
     private void UpdateHeaderAndViews()
     {
+        if (isKeyboardSelectorMode)
+        {
+            if (rosterPanelObj != null && rosterPanelObj.activeSelf) rosterPanelObj.SetActive(false);
+            if (mainPanelRt != null) mainPanelRt.anchoredPosition = Vector2.zero;
+            mainViewObj.SetActive(true);
+            controlsViewObj.SetActive(false);
+
+            headerTitleText.text = CoopLoc.T("SELECCIONAR JUGADOR PARA TECLADO [F9]", "SELECT PLAYER FOR KEYBOARD [F9]");
+            headerTitleText.color = new Color(1f, 0.92f, 0.65f, 1f);
+            Blasphemous.CoopLocal.MultiPlayer.CoopCodeLine.SetText(
+                headerDeviceText,
+                CoopLoc.T("Todos los jugadores usan mando. Elige quién tomará el teclado:", "All players use controllers. Choose who takes the keyboard:"));
+
+            int totalRows = keyboardSelectorSlots.Count + 1;
+            if (selectedMainIndex >= totalRows) selectedMainIndex = 0;
+            for (int i = 0; i < mainOptionTexts.Count; i++)
+            {
+                bool used = i < totalRows;
+                if (mainOptionTexts[i].gameObject.activeSelf != used) mainOptionTexts[i].gameObject.SetActive(used);
+                if (!used) continue;
+
+                string label;
+                if (i < keyboardSelectorSlots.Count)
+                {
+                    int slot = keyboardSelectorSlots[i];
+                    var cfg = CoopGameConfig.Slots[slot];
+                    string name = CoopPlayerRegistry.GetDisplayName(slot);
+                    string devLabel = (cfg.Device >= CoopDeviceType.Gamepad1 && cfg.Device <= CoopDeviceType.Gamepad4 && !string.IsNullOrEmpty(cfg.JoystickKey))
+                        ? Blasphemous.CoopLocal.MultiPlayer.CoopPlayerListScreen.ControllerLabel(cfg.JoystickKey)
+                        : CoopGameConfig.GetDeviceDisplayName(cfg.Device);
+                    label = $"P{slot + 1} - {name}  ({devLabel})";
+                }
+                else
+                {
+                    label = CoopLoc.T("Cancelar (mantener solo mandos)", "Cancel (keep controllers only)");
+                }
+
+                bool isSel = (i == selectedMainIndex);
+                Blasphemous.CoopLocal.MultiPlayer.CoopCodeLine.SetText(mainOptionTexts[i], isSel ? $"►  {label}  ◄" : label);
+                mainOptionTexts[i].color = isSel ? new Color(1f, 0.90f, 0.40f, 1f) : new Color(0.75f, 0.75f, 0.75f, 1f);
+            }
+            legendText.text = CoopLoc.T(
+                "[Arriba/Abajo] Elegir jugador   |   [Enter / A] Asignar Teclado   |   [Esc / B / F9] Cancelar",
+                "[Up/Down] Choose player   |   [Enter / A] Assign Keyboard   |   [Esc / B / F9] Cancel");
+            return;
+        }
+
         if (ActiveSlotIndex < 0 || ActiveSlotIndex >= CoopGameConfig.Slots.Length) return;
 
         string playerName = CoopPlayerRegistry.GetDisplayName(ActiveSlotIndex);
@@ -550,7 +690,10 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         headerTitleText.color = playerColor;
 
         CoopDeviceType dev = CoopGameConfig.Slots[ActiveSlotIndex].Device;
-        string devName = CoopGameConfig.GetDeviceDisplayName(dev);
+        string savedJoyKey = CoopGameConfig.Slots[ActiveSlotIndex].JoystickKey;
+        string devName = (dev >= CoopDeviceType.Gamepad1 && dev <= CoopDeviceType.Gamepad4 && !string.IsNullOrEmpty(savedJoyKey))
+            ? Blasphemous.CoopLocal.MultiPlayer.CoopPlayerListScreen.ControllerLabel(savedJoyKey)
+            : CoopGameConfig.GetDeviceDisplayName(dev);
         string lobbyInfo = !string.IsNullOrEmpty(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)
             ? CoopLoc.T($"   |   🌐 Código de Sala: {Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)}",
                         $"   |   🌐 Room Code: {Blasphemous.CoopLocal.MultiPlayer.CoopCodeFont.Mark(Blasphemous.CoopLocal.MultiPlayer.CoopLobbyManager.ActiveRoomCode)}")
@@ -647,6 +790,18 @@ public class CoopPlayerPauseMenu : MonoBehaviour
         if (listenCooldownTimer > 0f)
         {
             listenCooldownTimer -= Time.unscaledDeltaTime;
+            return;
+        }
+
+        if (isBindingPad)
+        {
+            ProcessPadBinding();
+            return;
+        }
+
+        if (isKeyboardSelectorMode)
+        {
+            ProcessKeyboardSelectorInput();
             return;
         }
 
@@ -910,6 +1065,19 @@ public class CoopPlayerPauseMenu : MonoBehaviour
                 Hide();
                 break;
 
+            case "to_keyboard":
+                Player2Input.ApplyKeyboardPlayer(ActiveSlotIndex, announce: true);
+                CoopGameConfig.Save();
+                if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/EquipItem");
+                if (selectedMainIndex >= CurrentOptionIds().Length) selectedMainIndex = 0;
+                UpdateHeaderAndViews();
+                break;
+
+            case "to_controller":
+            case "bind_pad":
+                StartPadBinding();
+                break;
+
             case "online":
                 ToggleOnlineRoom();
                 UpdateHeaderAndViews();
@@ -980,6 +1148,119 @@ public class CoopPlayerPauseMenu : MonoBehaviour
             case "skin":
                 CycleCosmetic(ids[index], 1);
                 break;
+        }
+    }
+
+    private void StartPadBinding()
+    {
+        if (padBindOverlay == null || ActiveSlotIndex < 0) return;
+        isBindingPad = true;
+        padBindCooldown = 0.35f;
+        padBindLastCount = -1;
+        string pName = CoopPlayerRegistry.GetDisplayName(ActiveSlotIndex);
+        padBindTitleText.text = CoopLoc.T(
+            $"Pulsa cualquier botón del mando para P{ActiveSlotIndex + 1} ({pName})",
+            $"Press any controller button for P{ActiveSlotIndex + 1} ({pName})");
+        padBindLegendText.text = CoopLoc.T(
+            "[Esc / Select (Back) del mando] Cancelar",
+            "[Esc / Controller Back (Select)] Cancel");
+        padBindErrorText.text = "";
+        UpdatePadBindInfo();
+        padBindOverlay.SetActive(true);
+        padBindOverlay.transform.SetAsLastSibling();
+        if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ButtonPress");
+    }
+
+    private void StopPadBinding()
+    {
+        isBindingPad = false;
+        if (padBindOverlay != null) padBindOverlay.SetActive(false);
+        listenCooldownTimer = 0.25f;
+        UpdateHeaderAndViews();
+    }
+
+    private void UpdatePadBindInfo()
+    {
+        int count = Rewired.ReInput.isReady && Rewired.ReInput.controllers != null && Rewired.ReInput.controllers.Joysticks != null
+            ? Rewired.ReInput.controllers.Joysticks.Count : 0;
+        if (count == padBindLastCount) return;
+        padBindLastCount = count;
+        padBindInfoText.text = count == 0
+            ? CoopLoc.T("No hay mandos conectados: conecta uno", "No controllers connected: plug one in")
+            : CoopLoc.T($"Mandos conectados: {count}", $"Connected controllers: {count}");
+    }
+
+    private void ProcessPadBinding()
+    {
+        UpdatePadBindInfo();
+        if (padBindCooldown > 0f)
+        {
+            padBindCooldown -= Time.unscaledDeltaTime;
+            return;
+        }
+
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace))
+        {
+            if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+            StopPadBinding();
+            return;
+        }
+
+        bool cancelButton;
+        Rewired.Joystick pad = Player2Pad.ScanButtonPress(out cancelButton);
+        if (pad == null) return;
+        if (cancelButton)
+        {
+            if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+            StopPadBinding();
+            return;
+        }
+
+        string err = Player2Input.TryAssignControllerToSlot(ActiveSlotIndex, pad);
+        if (err != null)
+        {
+            padBindErrorText.text = err;
+            if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+            return;
+        }
+
+        if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/EquipItem");
+        StopPadBinding();
+    }
+
+    private void ProcessKeyboardSelectorInput()
+    {
+        kbSelectorNav.Read();
+        int count = keyboardSelectorSlots.Count + 1;
+        if (kbSelectorNav.Up)
+        {
+            selectedMainIndex = (selectedMainIndex - 1 + count) % count;
+            if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+            UpdateHeaderAndViews();
+            return;
+        }
+        if (kbSelectorNav.Down)
+        {
+            selectedMainIndex = (selectedMainIndex + 1) % count;
+            if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/ChangeTab");
+            UpdateHeaderAndViews();
+            return;
+        }
+        if (kbSelectorNav.Cancel || Input.GetKeyDown(KeyCode.F9) || Input.GetKeyDown(KeyCode.Backspace))
+        {
+            Hide();
+            return;
+        }
+        if (kbSelectorNav.Confirm || Input.GetKeyDown(KeyCode.Space))
+        {
+            if (selectedMainIndex >= 0 && selectedMainIndex < keyboardSelectorSlots.Count)
+            {
+                int chosenSlot = keyboardSelectorSlots[selectedMainIndex];
+                Player2Input.ApplyKeyboardPlayer(chosenSlot, announce: true);
+                CoopGameConfig.Save();
+                if (Core.Audio != null) Core.Audio.PlayOneShot("event:/SFX/UI/EquipItem");
+            }
+            Hide();
         }
     }
 

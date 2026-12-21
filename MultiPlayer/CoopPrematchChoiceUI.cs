@@ -25,7 +25,7 @@ public class CoopPrematchChoiceUI : MonoBehaviour
     private readonly CoopMenuNav nav = new CoopMenuNav();
     private GameObject rootCanvasObj;
     private GameObject dialogObj;
-    private Text titleText, descText, hintText;
+    private Text titleText, descText, f9AdviceText, hintText;
     private Text[] optionTexts;
     private Outline[] optionOutlines;
 
@@ -96,14 +96,14 @@ public class CoopPrematchChoiceUI : MonoBehaviour
         dRt.anchorMin = new Vector2(0.5f, 0.5f);
         dRt.anchorMax = new Vector2(0.5f, 0.5f);
         dRt.pivot = new Vector2(0.5f, 0.5f);
-        dRt.sizeDelta = new Vector2(650f, 330f);
+        dRt.sizeDelta = new Vector2(680f, 380f);
         dialogObj.AddComponent<Image>().color = new Color(0.08f, 0.08f, 0.11f, 0.98f);
         Outline dOut = dialogObj.AddComponent<Outline>();
         dOut.effectColor = new Color(0.85f, 0.65f, 0.20f, 0.9f);
         dOut.effectDistance = new Vector2(2.5f, -2.5f);
 
-        titleText = AddText(dialogObj.transform, "Title", new Vector2(0f, 120f), new Vector2(600f, 35f), 20, new Color(1f, 0.85f, 0.40f, 1f));
-        descText = AddText(dialogObj.transform, "Description", new Vector2(0f, 60f), new Vector2(580f, 50f), 15, new Color(0.85f, 0.85f, 0.85f, 1f));
+        titleText = AddText(dialogObj.transform, "Title", new Vector2(0f, 145f), new Vector2(620f, 35f), 20, new Color(1f, 0.85f, 0.40f, 1f));
+        descText = AddText(dialogObj.transform, "Description", new Vector2(0f, 88f), new Vector2(620f, 48f), 15, new Color(0.85f, 0.85f, 0.85f, 1f));
 
         optionTexts = new Text[2];
         optionOutlines = new Outline[2];
@@ -111,17 +111,18 @@ public class CoopPrematchChoiceUI : MonoBehaviour
         {
             GameObject btn = CreateUiElement("OptionButton_" + i, dialogObj.transform);
             RectTransform bRt = btn.GetComponent<RectTransform>();
-            bRt.anchoredPosition = new Vector2(0f, -10f - i * 62f);
-            bRt.sizeDelta = new Vector2(540f, 50f);
+            bRt.anchoredPosition = new Vector2(0f, 18f - i * 62f);
+            bRt.sizeDelta = new Vector2(560f, 50f);
             btn.AddComponent<Image>().color = new Color(0.12f, 0.20f, 0.26f, 0.95f);
             optionOutlines[i] = btn.AddComponent<Outline>();
             optionOutlines[i].effectColor = new Color(0.40f, 0.70f, 0.90f, 0.6f);
 
-            Text label = AddText(btn.transform, "Text", Vector2.zero, new Vector2(520f, 40f), 16, Color.white);
+            Text label = AddText(btn.transform, "Text", Vector2.zero, new Vector2(540f, 40f), 16, Color.white);
             optionTexts[i] = label;
         }
 
-        hintText = AddText(dialogObj.transform, "Hint", new Vector2(0f, -135f), new Vector2(580f, 25f), 13, new Color(0.65f, 0.65f, 0.70f, 1f));
+        f9AdviceText = AddText(dialogObj.transform, "F9Advice", new Vector2(0f, -112f), new Vector2(620f, 36f), 13, new Color(0.95f, 0.85f, 0.50f, 1f));
+        hintText = AddText(dialogObj.transform, "Hint", new Vector2(0f, -155f), new Vector2(620f, 25f), 13, new Color(0.65f, 0.65f, 0.70f, 1f));
 
         rootCanvasObj.SetActive(false);
     }
@@ -166,6 +167,9 @@ public class CoopPrematchChoiceUI : MonoBehaviour
             it: "Vuoi continuare con i giocatori salvati o modificarli prima di giocare?");
         optionTexts[0].text = CoopLoc.T("CONTINUAR CON LA CONFIGURACIÓN GUARDADA", "CONTINUE WITH SAVED SETUP", pt: "CONTINUAR COM A CONFIGURAÇÃO SALVA", fr: "CONTINUER AVEC LA CONFIGURATION", de: "MIT GESPEICHERTER KONFIGURATION FORTFAHREN", it: "CONTINUA CON LA CONFIGURAZIONE SALVATA");
         optionTexts[1].text = CoopLoc.T("EDITAR JUGADORES", "EDIT PLAYERS", pt: "EDITAR JOGADORES", fr: "MODIFIER LES JOUEURS", de: "SPIELER BEARBEITEN", it: "MODIFICA GIOCATORI");
+        f9AdviceText.text = CoopLoc.T(
+            "Consejo: en partida, pulsa [F9] para activar o rotar el teclado entre jugadores.",
+            "Tip: in match, press [F9] to activate or rotate keyboard control between players.");
         hintText.text = CoopLoc.T("ENTER: elegir   ESC: volver a las ranuras", "ENTER: select   ESC: back to save slots", pt: "ENTER: escolher   ESC: voltar aos slots", fr: "ENTRÉE : choisir   ÉCHAP : retour", de: "ENTER: auswählen   ESC: zurück", it: "INVIO: scegli   ESC: torna agli slot");
 
         CoopGameSetupUI.ApplyGameFont(rootCanvasObj);

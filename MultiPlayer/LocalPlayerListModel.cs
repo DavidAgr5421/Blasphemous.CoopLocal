@@ -25,8 +25,8 @@ public sealed class LocalPlayerEntry
 /// <summary>
 /// Pure logic of the vertical player list of the local match setup (no Unity types, unit tested): row count rules
 /// (<see cref="MinPlayers"/>..<see cref="MaxPlayers"/>), Keyboard / Controller (/ Online) toggling with an exclusive
-/// keyboard, and exclusive gamepad bindings. The keyboard is owned by exactly one LOCAL player whenever two or more local
-/// players exist, because the in-match input layer always needs a keyboard owner (F9 passes it around).
+/// keyboard, and exclusive gamepad bindings. At most one player owns the keyboard, and all local players may use
+/// gamepads simultaneously (no forced keyboard owner).
 /// </summary>
 public sealed class LocalPlayerListModel
 {
@@ -86,7 +86,7 @@ public sealed class LocalPlayerListModel
         return e;
     }
 
-    /// <summary>Re-establishes the invariants: an online first row is local, at most one keyboard, one keyboard owner among 2+ local players.</summary>
+    /// <summary>Re-establishes the invariants: an online/skipped first row is local, at most one keyboard, no duplicate gamepad bindings.</summary>
     public void Normalize()
     {
         if (entries.Count > 0 && (entries[0].Mode == LocalPlayerMode.Online || entries[0].Mode == LocalPlayerMode.Skip))
@@ -103,7 +103,6 @@ public sealed class LocalPlayerListModel
             if (seen) entries[i].Mode = LocalPlayerMode.Controller;
             seen = true;
         }
-        if (!seen && LocalCount >= 2) EnsureKeyboardOwner(-1);
         DropDuplicateBindings();
     }
 
@@ -123,21 +122,6 @@ public sealed class LocalPlayerListModel
         }
     }
 
-    /// <summary>Gives the keyboard to the first local row (after <paramref name="after"/>, wrapping) when nobody has it.</summary>
-    private void EnsureKeyboardOwner(int after)
-    {
-        if (KeyboardHolder >= 0 || LocalCount < 2) return;
-        for (int k = 1; k <= entries.Count; k++)
-        {
-            int i = ((after + k) % entries.Count + entries.Count) % entries.Count;
-            if (entries[i].Mode != LocalPlayerMode.Online && entries[i].Mode != LocalPlayerMode.Skip)
-            {
-                entries[i].Mode = LocalPlayerMode.Keyboard;
-                return;
-            }
-        }
-    }
-
     /// <summary>Adds a player row (keyboard when nobody uses it, otherwise an unbound controller). False at the maximum.</summary>
     public bool Add()
     {
@@ -152,7 +136,6 @@ public sealed class LocalPlayerListModel
     {
         if (!CanRemove) return false;
         entries.RemoveAt(entries.Count - 1);
-        EnsureKeyboardOwner(-1);
         return true;
     }
 
@@ -193,9 +176,7 @@ public sealed class LocalPlayerListModel
             return true;
         }
 
-        bool hadKeyboard = e.Mode == LocalPlayerMode.Keyboard;
         e.Mode = mode;
-        if (hadKeyboard) EnsureKeyboardOwner(index);
         return true;
     }
 
